@@ -1,0 +1,81 @@
+{
+  "name": "campus-assistant",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Principal's office assistant: tasks, meetings, MoM and follow-ups over Telegram",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=20.11"
+  },
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "dev:worker": "tsx watch src/worker.ts",
+    "dev:web": "vite --config web/vite.config.ts",
+    "build": "tsc -p tsconfig.build.json && node scripts/copy-assets.mjs && npm run build:web",
+    "build:web": "vite build --config web/vite.config.ts",
+    "start": "node dist/src/server.js",
+    "start:worker": "node dist/src/worker.js",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p web/tsconfig.json",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "smoke": "tsx scripts/e2e-smoke.ts",
+    "prisma:generate": "prisma generate",
+    "prisma:migrate": "prisma migrate dev",
+    "prisma:deploy": "prisma migrate deploy",
+    "seed": "tsx prisma/seed.ts",
+    "seed:prod": "node dist/prisma/seed.js",
+    "postinstall": "prisma generate",
+    "job": "tsx scripts/run-job.ts",
+    "demo": "tsx scripts/demo-data.ts",
+    "dashboard:link": "tsx scripts/dashboard-link.ts"
+  },
+  "prisma": {
+    "seed": "tsx prisma/seed.ts"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.17.0",
+    "@prisma/client": "^6.19.3",
+    "bullmq": "^5.81.6",
+    "chrono-node": "^2.10.3",
+    "csv-parse": "^5.6.0",
+    "express": "^4.22.3",
+    "grammy": "^1.48.0",
+    "ioredis": "^5.11.1",
+    "luxon": "^3.7.2",
+    "openai": "^5.23.2",
+    "pino": "^9.14.0",
+    "prisma": "^6.19.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "@types/express": "^4.17.25",
+    "@types/luxon": "^3.7.6",
+    "@types/node": "^20.19.43",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^5.2.0",
+    "eslint": "^9.39.5",
+    "eslint-config-prettier": "^10.1.9",
+    "pino-pretty": "^13.2.0",
+    "prettier": "^3.10.2",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.74.0",
+    "vite": "^7.3.8",
+    "vitest": "^3.2.7"
+  },
+  "allowScripts": {
+    "@prisma/client@6.19.3": true,
+    "@prisma/engines@6.19.3": true,
+    "esbuild@0.28.2": true,
+    "prisma@6.19.3": true,
+    "msgpackr-extract": false
+  }
+}

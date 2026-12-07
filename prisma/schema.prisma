@@ -1,0 +1,447 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  principal
+  pa
+  employee
+}
+
+enum Priority {
+  low
+  medium
+  high
+  critical
+}
+
+enum TaskStatus {
+  open
+  ack
+  in_progress
+  blocked
+  done
+  cancelled
+}
+
+enum AssignedVia {
+  direct
+  pa
+  alexa
+  meeting
+}
+
+enum ExtensionStatus {
+  pending
+  approved
+  rejected
+}
+
+enum MeetingStatus {
+  scheduled
+  recording
+  processing
+  failed
+  draft
+  approved
+}
+
+enum FollowupType {
+  action_item
+  open_question
+  pending_decision
+  external
+  carry_forward
+}
+
+enum FollowupStatus {
+  open
+  ack
+  in_progress
+  blocked
+  done
+  dropped
+}
+
+enum Channel {
+  telegram
+  alexa
+  dashboard
+  system
+}
+
+enum IntakeSource {
+  telegram_voice
+  telegram_text
+  dashboard
+}
+
+enum IntakeStatus {
+  received
+  processing
+  ready
+  failed
+}
+
+enum ProposalStatus {
+  pending
+  assigned
+  rejected
+}
+
+enum MatchKind {
+  none
+  single
+  multiple
+}
+
+model Employee {
+  empId          String   @id @map("emp_id")
+  name           String
+  department     String?
+  designation    String?
+  role           Role     @default(employee)
+  telegramChatId BigInt?  @unique @map("telegram_chat_id")
+  phone          String
+  active         Boolean  @default(true)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tasksAssigned       Task[]             @relation("TaskAssignedBy")
+  tasksCreated        Task[]             @relation("TaskCreatedBy")
+  tasksOwned          Task[]             @relation("TaskAssignee")
+  taskUpdates         TaskUpdate[]
+  extensionsRequested ExtensionRequest[] @relation("ExtensionRequestedBy")
+  extensionsDecided   ExtensionRequest[] @relation("ExtensionDecidedBy")
+  meetingsEdited      Meeting[]          @relation("MeetingEditedBy")
+  meetingsApproved    Meeting[]          @relation("MeetingApprovedBy")
+  meetingAttendance   MeetingAttendee[]
+  followupsOwned      Followup[]
+  followupUpdates     FollowupUpdate[]
+  notificationPref    NotificationPref?
+  notifications       NotificationLog[]
+  auditEntries        AuditLog[]
+  intakeMessages      IntakeMessage[]
+  proposalsAssigned   TaskProposal[]     @relation("ProposalAssignee")
+  proposalsReviewed   TaskProposal[]     @relation("ProposalReviewer")
+  nameAliases         NameAlias[]
+  officeUpdates       OfficeUpdate[]
+
+  @@index([role, active])
+  @@index([name])
+  @@map("employees")
+}
+
+model Task {
+  id            Int         @id @default(autoincrement())
+  title         String
+  description   String?
+  assignedBy    String      @map("assigned_by")
+  assignedVia   AssignedVia @default(direct) @map("assigned_via")
+  createdBy     String      @map("created_by")
+  assigneeEmpId String      @map("assignee_emp_id")
+  dueAt         DateTime?   @map("due_at") @db.Timestamptz(6)
+  priority      Priority    @default(medium)
+  status        TaskStatus  @default(open)
+  followupId    Int?        @map("followup_id")
+  completedAt   DateTime?   @map("completed_at") @db.Timestamptz(6)
+  createdAt     DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime    @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  assigner          Employee           @relation("TaskAssignedBy", fields: [assignedBy], references: [empId])
+  creator           Employee           @relation("TaskCreatedBy", fields: [createdBy], references: [empId])
+  assignee          Employee           @relation("TaskAssignee", fields: [assigneeEmpId], references: [empId])
+  followup          Followup?          @relation(fields: [followupId], references: [id], onDelete: SetNull)
+  updates           TaskUpdate[]
+  extensionRequests ExtensionRequest[]
+  proposal          TaskProposal?
+  officeUpdates     OfficeUpdate[]
+
+  @@index([assigneeEmpId, status])
+  @@index([status, dueAt])
+  @@index([dueAt])
+  @@index([followupId])
+  @@map("tasks")
+}
+
+model TaskUpdate {
+  id        Int        @id @default(autoincrement())
+  taskId    Int        @map("task_id")
+  empId     String     @map("emp_id")
+  status    TaskStatus
+  note      String?
+  createdAt DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  task     Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [empId], references: [empId])
+
+  @@index([taskId, createdAt])
+  @@map("task_updates")
+}
+
+model ExtensionRequest {
+  id          Int             @id @default(autoincrement())
+  taskId      Int             @map("task_id")
+  requestedBy String          @map("requested_by")
+  newDueAt    DateTime        @map("new_due_at") @db.Timestamptz(6)
+  reason      String?
+  status      ExtensionStatus @default(pending)
+  decidedBy   String?         @map("decided_by")
+  decidedAt   DateTime?       @map("decided_at") @db.Timestamptz(6)
+  createdAt   DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  task      Task      @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  requester Employee  @relation("ExtensionRequestedBy", fields: [requestedBy], references: [empId])
+  decider   Employee? @relation("ExtensionDecidedBy", fields: [decidedBy], references: [empId])
+
+  @@index([taskId, status])
+  @@index([status])
+  @@map("extension_requests")
+}
+
+model MeetingSeries {
+  id           Int      @id @default(autoincrement())
+  name         String   @unique
+  memberEmpIds String[] @map("member_emp_ids")
+  recurrence   String?
+  confidential Boolean  @default(false)
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  meetings  Meeting[]
+  followups Followup[]
+
+  @@map("meeting_series")
+}
+
+model Meeting {
+  id                  Int           @id @default(autoincrement())
+  seriesId            Int           @map("series_id")
+  title               String?
+  scheduledAt         DateTime      @map("scheduled_at") @db.Timestamptz(6)
+  status              MeetingStatus @default(scheduled)
+  audioFileIds        String[]      @map("audio_file_ids")
+  notes               String?
+  agenda              String?
+  transcript          String?
+  error               String?
+  attempts            Int           @default(0)
+  approvalRequestedAt DateTime?     @map("approval_requested_at") @db.Timestamptz(6)
+  momJson             Json?         @map("mom_json")
+  editedBy            String?       @map("edited_by")
+  approvedBy          String?       @map("approved_by")
+  approvedAt          DateTime?     @map("approved_at") @db.Timestamptz(6)
+  createdAt           DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  series    MeetingSeries     @relation(fields: [seriesId], references: [id])
+  editor    Employee?         @relation("MeetingEditedBy", fields: [editedBy], references: [empId])
+  approver  Employee?         @relation("MeetingApprovedBy", fields: [approvedBy], references: [empId])
+  attendees MeetingAttendee[]
+  followups Followup[]
+
+  @@index([seriesId, scheduledAt])
+  @@index([status, scheduledAt])
+  @@map("meetings")
+}
+
+model MeetingAttendee {
+  meetingId Int     @map("meeting_id")
+  empId     String  @map("emp_id")
+  invited   Boolean @default(true)
+  attended  Boolean @default(false)
+
+  meeting  Meeting  @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [empId], references: [empId])
+
+  @@id([meetingId, empId])
+  @@index([empId])
+  @@map("meeting_attendees")
+}
+
+model Followup {
+  id         Int            @id @default(autoincrement())
+  meetingId  Int?           @map("meeting_id")
+  seriesId   Int?           @map("series_id")
+  type       FollowupType
+  title      String
+  ownerEmpId String         @map("owner_emp_id")
+  dueAt      DateTime?      @map("due_at") @db.Timestamptz(6)
+  status     FollowupStatus @default(open)
+  carryCount Int            @default(0) @map("carry_count")
+  priority   Priority       @default(medium)
+  createdAt  DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  meeting Meeting?         @relation(fields: [meetingId], references: [id], onDelete: SetNull)
+  series  MeetingSeries?   @relation(fields: [seriesId], references: [id], onDelete: SetNull)
+  owner   Employee         @relation(fields: [ownerEmpId], references: [empId])
+  updates FollowupUpdate[]
+  tasks   Task[]
+
+  @@index([ownerEmpId, status])
+  @@index([seriesId, status])
+  @@index([dueAt])
+  @@map("followups")
+}
+
+model FollowupUpdate {
+  id         Int            @id @default(autoincrement())
+  followupId Int            @map("followup_id")
+  empId      String         @map("emp_id")
+  status     FollowupStatus
+  note       String?
+  createdAt  DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  followup Followup @relation(fields: [followupId], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [empId], references: [empId])
+
+  @@index([followupId, createdAt])
+  @@map("followup_updates")
+}
+
+model NotificationPref {
+  empId           String    @id @map("emp_id")
+  digestTime      String    @default("09:00") @map("digest_time")
+  eveningReminder Boolean   @default(true) @map("evening_reminder")
+  mutedUntil      DateTime? @map("muted_until") @db.Timestamptz(6)
+
+  employee Employee @relation(fields: [empId], references: [empId], onDelete: Cascade)
+
+  @@map("notification_prefs")
+}
+
+model NotificationLog {
+  id            Int      @id @default(autoincrement())
+  empId         String   @map("emp_id")
+  type          String
+  payload       Json
+  telegramMsgId Int?     @map("telegram_msg_id")
+  sentAt        DateTime @default(now()) @map("sent_at") @db.Timestamptz(6)
+
+  employee Employee @relation(fields: [empId], references: [empId])
+
+  @@index([empId, sentAt])
+  @@index([type, sentAt])
+  @@map("notifications_log")
+}
+
+model Holiday {
+  date DateTime @id @db.Date
+  name String
+
+  @@map("holidays")
+}
+
+model AuditLog {
+  id         Int      @id @default(autoincrement())
+  actorEmpId String?  @map("actor_emp_id")
+  action     String
+  entity     String
+  entityId   String   @map("entity_id")
+  before     Json?
+  after      Json?
+  channel    Channel
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  actor Employee? @relation(fields: [actorEmpId], references: [empId])
+
+  @@index([entity, entityId])
+  @@index([actorEmpId, createdAt])
+  @@index([createdAt])
+  @@map("audit_log")
+}
+
+model IntakeMessage {
+  id                Int          @id @default(autoincrement())
+  fromEmpId         String       @map("from_emp_id")
+  source            IntakeSource
+  telegramChatId    BigInt?      @map("telegram_chat_id")
+  telegramMessageId Int?         @map("telegram_message_id")
+  telegramFileId    String?      @map("telegram_file_id")
+  audioDurationSec  Int?         @map("audio_duration_sec")
+  rawText           String?      @map("raw_text")
+  transcript        String?
+  summary           String?
+  status            IntakeStatus @default(received)
+  error             String?
+  attempts          Int          @default(0)
+  processedAt       DateTime?    @map("processed_at") @db.Timestamptz(6)
+  createdAt         DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  from      Employee       @relation(fields: [fromEmpId], references: [empId])
+  proposals TaskProposal[]
+
+  @@unique([telegramChatId, telegramMessageId])
+  @@index([status, createdAt])
+  @@index([createdAt])
+  @@map("intake_messages")
+}
+
+model TaskProposal {
+  id              Int            @id @default(autoincrement())
+  intakeId        Int            @map("intake_id")
+  seq             Int
+  title           String
+  description     String?
+  mentionedName   String?        @map("mentioned_name")
+  mentionedEmpId  String?        @map("mentioned_emp_id")
+  departmentHint  String?        @map("department_hint")
+  duePhrase       String?        @map("due_phrase")
+  dueAt           DateTime?      @map("due_at") @db.Timestamptz(6)
+  priority        Priority       @default(medium)
+  matchKind       MatchKind      @default(none) @map("match_kind")
+  candidateEmpIds String[]       @map("candidate_emp_ids")
+  status          ProposalStatus @default(pending)
+  assigneeEmpId   String?        @map("assignee_emp_id")
+  taskId          Int?           @unique @map("task_id")
+  reviewedBy      String?        @map("reviewed_by")
+  reviewedAt      DateTime?      @map("reviewed_at") @db.Timestamptz(6)
+  rejectReason    String?        @map("reject_reason")
+  createdAt       DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  intake   IntakeMessage @relation(fields: [intakeId], references: [id], onDelete: Cascade)
+  assignee Employee?     @relation("ProposalAssignee", fields: [assigneeEmpId], references: [empId])
+  reviewer Employee?     @relation("ProposalReviewer", fields: [reviewedBy], references: [empId])
+  task     Task?         @relation(fields: [taskId], references: [id], onDelete: SetNull)
+
+  @@unique([intakeId, seq])
+  @@index([status, createdAt])
+  @@map("task_proposals")
+}
+
+model NameAlias {
+  id              Int      @id @default(autoincrement())
+  alias           String
+  empId           String   @map("emp_id")
+  confirmCount    Int      @default(1) @map("confirm_count")
+  lastConfirmedBy String   @map("last_confirmed_by")
+  lastConfirmedAt DateTime @map("last_confirmed_at") @db.Timestamptz(6)
+
+  employee Employee @relation(fields: [empId], references: [empId], onDelete: Cascade)
+
+  @@unique([alias, empId])
+  @@index([alias])
+  @@map("name_aliases")
+}
+
+model OfficeUpdate {
+  id          Int      @id @default(autoincrement())
+  authorEmpId String   @map("author_emp_id")
+  body        String
+  important   Boolean  @default(false)
+  taskId      Int?     @map("task_id")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  author Employee @relation(fields: [authorEmpId], references: [empId])
+  task   Task?    @relation(fields: [taskId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@map("office_updates")
+}
