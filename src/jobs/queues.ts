@@ -11,6 +11,7 @@ export const JobName = {
   DigestPaEvening: 'digest.pa_evening',
   Escalation: 'escalation',
   FollowupStatus: 'followup.status',
+  AgentFollowup: 'agent.followups',
 } as const;
 
 export type JobName = (typeof JobName)[keyof typeof JobName];
@@ -28,6 +29,7 @@ export const SCHEDULES: ScheduleDefinition[] = [
   { name: JobName.DigestPaEvening, cron: '0 18 * * 1-6' },
   { name: JobName.Escalation, cron: '45 9 * * 1-6' },
   { name: JobName.FollowupStatus, cron: '0 10 * * 1-6' },
+  { name: JobName.AgentFollowup, cron: '30 11,15 * * 1-6' },
 ];
 
 export function createScheduledQueue(connection: Redis): Queue {

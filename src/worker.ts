@@ -18,7 +18,7 @@ async function main(): Promise<void> {
     audio: createTelegramAudioFetcher(bot.api, env.TELEGRAM_BOT_TOKEN),
   });
 
-  const scheduler = await startScheduler(container.bullConnection, container.reminders, logger);
+  const scheduler = await startScheduler(container.bullConnection, container.reminders, container.followups, logger);
   const intakeWorker = startIntakeWorker(container.bullConnection, container.intake, logger, container.meetings);
   await container.intake.recoverStale();
   await container.meetings.recoverStale();

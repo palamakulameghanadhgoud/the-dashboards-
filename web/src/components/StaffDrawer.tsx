@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { MeDto, StaffDto } from '../../../src/dashboard/contract';
+import type { InviteResultDto, MeDto, StaffDto } from '../../../src/dashboard/contract';
 import { api } from '../api';
 import { useToast } from '../toast';
 import { Chip } from './ui';
@@ -24,6 +24,8 @@ export function StaffDrawer({
   const [department, setDepartment] = useState(person?.department ?? '');
   const [designation, setDesignation] = useState(person?.designation ?? '');
   const [phone, setPhone] = useState(person?.phone ?? '');
+  const [email, setEmail] = useState(person?.email ?? '');
+  const [salutation, setSalutation] = useState(person?.salutation ?? '');
   const [role, setRole] = useState<'employee' | 'pa'>(person?.role === 'pa' ? 'pa' : 'employee');
   const [busy, setBusy] = useState(false);
 
@@ -56,10 +58,12 @@ export function StaffDrawer({
       department: department.trim() || null,
       designation: designation.trim() || null,
       phone,
+      email: email.trim() || null,
+      salutation: salutation || null,
       ...(canSetRole || isNew ? { role } : {}),
     };
     return isNew
-      ? run(() => api.post<StaffDto>('/staff', { ...body, empId, role }), `${name} (${empId}) added. They can now open the bot and share their contact to link Telegram.`)
+      ? run(() => api.post<StaffDto>('/staff', { ...body, empId, role }), `${name} (${empId}) added. Use “Send bot invite” so they get the Telegram link by email.`)
       : run(() => api.patch<StaffDto>(`/staff/${encodeURIComponent(person.empId)}`, body), 'Saved.');
   };
 
@@ -71,7 +75,7 @@ export function StaffDrawer({
           <div style={{ flex: 1 }}>
             <h2 style={{ fontSize: 19 }}>{isNew ? 'Add a staff member' : `Edit ${person.name}`}</h2>
             <div className="muted small">
-              The phone number is how the bot recognises them when they share their contact on Telegram.
+              The college email is used for Google sign-in and for the code that links their Telegram. The mobile number is used for calls.
             </div>
           </div>
           <button className="btn small" onClick={onClose} aria-label="Close">✕</button>
@@ -87,9 +91,24 @@ export function StaffDrawer({
               <input id="st-phone" className="input" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} maxLength={20} placeholder="10-digit mobile" />
             </div>
           </div>
+          <div className="row" style={{ alignItems: 'flex-end' }}>
+            <div className="field" style={{ width: 96 }}>
+              <label htmlFor="st-sal">Title</label>
+              <select id="st-sal" className="select" value={salutation} onChange={(e) => setSalutation(e.target.value)}>
+                <option value="">—</option>
+                {['Dr.', 'Prof.', 'Mr.', 'Ms.', 'Mrs.'].map((t) => (
+                  <option key={t} value={t}>{t}</option>
+                ))}
+              </select>
+            </div>
+            <div className="field" style={{ flex: 1 }}>
+              <label htmlFor="st-name">Full name</label>
+              <input id="st-name" className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={120} placeholder="e.g. Ravi Kumar" />
+            </div>
+          </div>
           <div className="field">
-            <label htmlFor="st-name">Full name</label>
-            <input id="st-name" className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={120} placeholder="e.g. Dr. Ravi Kumar" />
+            <label htmlFor="st-email">College email</label>
+            <input id="st-email" className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} maxLength={200} placeholder="name@klh.edu.in or name@kluniversity.in" />
           </div>
           <div className="row">
             <div className="field">
@@ -126,11 +145,29 @@ export function StaffDrawer({
                     className="btn small"
                     disabled={busy}
                     onClick={() =>
-                      window.confirm(`Unlink ${person.name}'s Telegram? They will need to share their contact with the bot again.`) &&
+                      window.confirm(`Remove ${person.name}'s Telegram account? They will need to link again with their employee ID and an email code.`) &&
                       run(() => api.post<StaffDto>(`/staff/${encodeURIComponent(person.empId)}/unlink-telegram`), 'Telegram unlinked.')
                     }
                   >
-                    Reset Telegram link
+                    Remove Telegram account
+                  </button>
+                ) : person.email ? (
+                  <button
+                    className="btn small"
+                    disabled={busy}
+                    onClick={async () => {
+                      setBusy(true);
+                      try {
+                        const r = await api.post<InviteResultDto>('/staff/invite', { empIds: [person.empId] });
+                        toast(r.sent ? `Bot link emailed to ${person.email}.` : 'Could not send the invite.', r.sent ? 'ok' : 'error');
+                      } catch (err) {
+                        toast(err instanceof Error ? err.message : 'Failed', 'error');
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}
+                  >
+                    📧 Send bot invite
                   </button>
                 ) : null}
               </div>

@@ -10,6 +10,7 @@ import { alexaHandler } from './channels/alexa/skill.js';
 import { loadEnv } from './config/env.js';
 import { createContainer } from './container.js';
 import { createApiRouter } from './http/api.js';
+import { createVoiceRouter } from './http/voice.js';
 import { startIntakeWorker } from './jobs/intake-queue.js';
 import { startScheduler } from './jobs/scheduler.js';
 import { createLogger } from './utils/logger.js';
@@ -72,6 +73,7 @@ async function main(): Promise<void> {
   }
 
   app.post('/alexa', express.json({ limit: '256kb' }), alexaHandler);
+  app.use('/voice', createVoiceRouter(container.calls, logger));
 
   app.use(
     '/api',
@@ -85,6 +87,13 @@ async function main(): Promise<void> {
       staff: container.staff,
       extensions: container.extensions,
       meetings: container.meetings,
+      employees: container.employees,
+      contacts: container.contacts,
+      calls: container.calls,
+      agent: container.agent,
+      staffImport: container.staffImport,
+      googleAuth: container.googleAuth,
+      allowedDomains: env.ALLOWED_EMAIL_DOMAINS,
       logger,
       secureCookies: container.dashboardUrl.startsWith('https://'),
     }),
@@ -93,7 +102,7 @@ async function main(): Promise<void> {
   const webRoot = findWebRoot();
   if (webRoot) {
     app.use(express.static(webRoot, { index: false, maxAge: '1h', immutable: false }));
-    app.get(/^\/(?!api\/|telegram\/|alexa).*/, (_req, res) => {
+    app.get(/^\/(?!api\/|telegram\/|alexa|voice\/).*/, (_req, res) => {
       res.setHeader('Cache-Control', 'no-cache');
       res.sendFile('index.html', { root: webRoot });
     });
@@ -111,16 +120,18 @@ async function main(): Promise<void> {
   app.use(onError);
 
   await bot.init();
+  container.botInfo.username = bot.botInfo.username ?? null;
   await bot.api.setMyCommands(BOT_COMMANDS);
 
   let intakeWorker: Worker | null = null;
   if (env.INTAKE_WORKER_INLINE) {
     intakeWorker = startIntakeWorker(container.bullConnection, container.intake, logger, container.meetings);
     const recovered = (await container.intake.recoverStale()) + (await container.meetings.recoverStale());
+    await container.calls.recoverStale();
     if (recovered > 0) logger.info({ recovered }, 're-queued unfinished intake messages');
   }
 
-  const scheduler = env.JOBS_INLINE ? await startScheduler(container.bullConnection, container.reminders, logger) : null;
+  const scheduler = env.JOBS_INLINE ? await startScheduler(container.bullConnection, container.reminders, container.followups, logger) : null;
 
   const server = app.listen(env.PORT, () =>
     logger.info(

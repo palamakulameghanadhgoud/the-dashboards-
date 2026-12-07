@@ -30,6 +30,20 @@ export function createDashboardAuth({ db, kv, employees, audit, dashboardUrl }: 
     return emp && can(emp, Permission.DashboardView) ? emp : null;
   }
 
+  async function startSession(employee: Employee, method: string): Promise<string> {
+    const sessionId = newSecret();
+    await kv.set(sessionKey(sessionId), employee.empId, DASHBOARD_SESSION_TTL_SECONDS);
+    await audit.record(db, {
+      actorEmpId: employee.empId,
+      action: 'dashboard.login',
+      entity: 'employee',
+      entityId: employee.empId,
+      after: { method },
+      channel: 'dashboard',
+    });
+    return sessionId;
+  }
+
   return {
     sessionTtlSeconds: DASHBOARD_SESSION_TTL_SECONDS,
     loginLinkTtlMinutes: DASHBOARD_LOGIN_TTL_SECONDS / 60,
@@ -45,16 +59,14 @@ export function createDashboardAuth({ db, kv, employees, audit, dashboardUrl }: 
       if (!TOKEN_RE.test(token)) return null;
       const employee = await activeDashboardUser(await kv.getDel(loginKey(token)));
       if (!employee) return null;
-      const sessionId = newSecret();
-      await kv.set(sessionKey(sessionId), employee.empId, DASHBOARD_SESSION_TTL_SECONDS);
-      await audit.record(db, {
-        actorEmpId: employee.empId,
-        action: 'dashboard.login',
-        entity: 'employee',
-        entityId: employee.empId,
-        channel: 'dashboard',
-      });
-      return { sessionId, employee };
+      return { sessionId: await startSession(employee, 'telegram_link'), employee };
+    },
+
+    /** Starts a session for someone already verified another way (e.g. Google sign-in). */
+    async signInVerified(empId: string, method: string): Promise<{ sessionId: string; employee: Employee } | null> {
+      const employee = await activeDashboardUser(empId);
+      if (!employee) return null;
+      return { sessionId: await startSession(employee, method), employee };
     },
 
     async resolve(sessionId: string | undefined): Promise<Employee | null> {

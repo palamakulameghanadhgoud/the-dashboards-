@@ -79,7 +79,7 @@ describe('staff management rules', () => {
   const db = { notificationPref: { create: async () => undefined } } as unknown as Db;
   const tx: TxRunner = (fn) => fn(db);
   const audit = createAuditService({ insert: async () => undefined });
-  const build = () => createStaffService({ db, tx, repo: memoryEmployeeRepo([PRINCIPAL, PA, RAVI_KUMAR]), audit });
+  const build = () => createStaffService({ db, tx, repo: memoryEmployeeRepo([PRINCIPAL, PA, RAVI_KUMAR]), audit, allowedDomains: ['klh.edu.in', 'kluniversity.in'] });
 
   it('lets the PA edit staff phone numbers but not the Principal', async () => {
     const staff = build();

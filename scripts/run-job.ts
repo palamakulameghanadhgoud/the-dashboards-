@@ -5,7 +5,7 @@ import { loadEnv } from '../src/config/env.js';
 import { createContainer } from '../src/container.js';
 import { createLogger } from '../src/utils/logger.js';
 
-const JOBS = ['principal-brief', 'pa-morning', 'pa-evening', 'staff-morning', 'staff-evening'] as const;
+const JOBS = ['principal-brief', 'pa-morning', 'pa-evening', 'staff-morning', 'staff-evening', 'ai-followups'] as const;
 type Job = (typeof JOBS)[number];
 
 async function main(): Promise<void> {
@@ -26,7 +26,9 @@ async function main(): Promise<void> {
   try {
     const r = c.reminders;
     const result =
-      job === 'principal-brief'
+      job === 'ai-followups'
+        ? await c.followups.run()
+        : job === 'principal-brief'
         ? await r.principalBrief(true)
         : job === 'pa-morning'
           ? await r.paMorning(true)

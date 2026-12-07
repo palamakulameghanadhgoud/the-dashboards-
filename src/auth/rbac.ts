@@ -27,6 +27,8 @@ export const Permission = {
   TaskManage: 'task:manage',
   UpdatePost: 'update:post',
   StaffManage: 'staff:manage',
+  ContactStaff: 'contact:staff',
+  AgentUse: 'agent:use',
 } as const;
 
 export type Permission = (typeof Permission)[keyof typeof Permission];
@@ -54,6 +56,8 @@ const matrix: Record<Role, ReadonlySet<Permission>> = {
     Permission.ReportView,
     Permission.IntakeSubmit,
     Permission.StaffManage,
+    Permission.ContactStaff,
+    Permission.AgentUse,
     Permission.ExtensionDecide,
     Permission.TaskAssign,
     Permission.TaskViewAll,

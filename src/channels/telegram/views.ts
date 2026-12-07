@@ -26,6 +26,7 @@ export function helpText(actor: Employee | null): string {
       '🎙️ Send a <b>voice note</b> or type your instructions. I transcribe them, split them into tasks and the PA verifies who each one is for before assigning.',
       '/assign &lt;instruction&gt; – assign one task yourself, directly',
       '/pending – all open tasks grouped by person',
+      '/ai &lt;what to do&gt; – the AI calls, messages, assigns or reminds people (you confirm first)',
       '/dashboard – sign-in link for the web dashboard',
     );
   }
@@ -33,6 +34,7 @@ export function helpText(actor: Employee | null): string {
     lines.push(
       'Assign a task by just typing it, e.g. <i>Give Dr Ravi Kumar the NAAC report due Friday</i> (or use /assign &lt;instruction&gt;)',
       'Voice notes you send are added to the review inbox.',
+      '/ai &lt;what to do&gt; – e.g. <i>/ai call all HoDs about the 3 pm meeting</i> (you confirm first)',
       '/pending – all open tasks grouped by person',
       '/dashboard – sign-in link for the web dashboard (review inbox)',
     );

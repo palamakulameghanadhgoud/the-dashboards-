@@ -4,6 +4,7 @@ import { api } from '../api';
 import { dueIn, fmtDateTime, fromInputValue, personLine, toInputValue } from '../format';
 import { useApi } from '../hooks';
 import { useToast } from '../toast';
+import { CallDialog } from './CallDialogs';
 import { PersonSearch } from './PersonSearch';
 import { Chip, ErrorBox, PriorityChip, Spinner, StatusChip } from './ui';
 
@@ -17,6 +18,7 @@ export function TaskDrawer({ me, taskId, onClose, onChanged }: { me: MeDto; task
   const [form, setForm] = useState({ title: '', description: '', priority: 'medium' as PriorityDto, due: '' });
   const [note, setNote] = useState('');
   const [target, setTarget] = useState<{ empId: string; name: string } | null>(null);
+  const [calling, setCalling] = useState(false);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
@@ -121,6 +123,20 @@ export function TaskDrawer({ me, taskId, onClose, onChanged }: { me: MeDto; task
                   <button className="btn" onClick={() => setMode('nudge')}>⏰ Send reminder</button>
                   <button className="btn danger" onClick={() => setMode('cancel')}>Cancel task</button>
                 </div>
+              ) : null}
+              {me.can.contactStaff && mode === 'view' && !['done', 'cancelled'].includes(data.task.status) ? (
+                <div className="row">
+                  <button className="btn" onClick={() => setCalling(true)}>📞 Call {data.task.assignee.name}</button>
+                  <span className="muted small">Automated call about this task, asking them to come to the Principal’s office.</span>
+                </div>
+              ) : null}
+              {calling ? (
+                <CallDialog
+                  recipients={{ empIds: [data.task.assignee.empId], label: data.task.assignee.name }}
+                  initialLine={`the task: ${data.task.title.length > 110 ? `${data.task.title.slice(0, 107)}…` : data.task.title}`}
+                  taskId={data.task.id}
+                  onClose={() => setCalling(false)}
+                />
               ) : null}
               {!me.can.manageTasks ? (
                 <div className="notice grey small">Assignments and changes are handled by the PA. You can see every step below.</div>

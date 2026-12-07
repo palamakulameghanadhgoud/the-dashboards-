@@ -94,6 +94,17 @@ enum ProposalStatus {
   rejected
 }
 
+enum CallStatus {
+  queued
+  ringing
+  answered
+  completed
+  no_answer
+  busy
+  failed
+  test
+}
+
 enum MatchKind {
   none
   single
@@ -108,6 +119,8 @@ model Employee {
   role           Role     @default(employee)
   telegramChatId BigInt?  @unique @map("telegram_chat_id")
   phone          String
+  email          String?  @unique
+  salutation     String?
   active         Boolean  @default(true)
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -131,6 +144,8 @@ model Employee {
   proposalsReviewed   TaskProposal[]     @relation("ProposalReviewer")
   nameAliases         NameAlias[]
   officeUpdates       OfficeUpdate[]
+  callsReceived       ContactCall[]      @relation("CallTo")
+  callsPlaced         ContactCall[]      @relation("CallBy")
 
   @@index([role, active])
   @@index([name])
@@ -444,4 +459,39 @@ model OfficeUpdate {
 
   @@index([createdAt])
   @@map("office_updates")
+}
+
+model ContactCall {
+  id             Int        @id @default(autoincrement())
+  batchId        String     @map("batch_id")
+  empId          String     @map("emp_id")
+  requestedBy    String     @map("requested_by")
+  taskId         Int?       @map("task_id")
+  spokenText     String     @map("spoken_text")
+  status         CallStatus @default(queued)
+  provider       String
+  providerCallId String?    @map("provider_call_id")
+  token          String     @unique
+  durationSec    Int?       @map("duration_sec")
+  hangupCause    String?    @map("hangup_cause")
+  error          String?
+  endedAt        DateTime?  @map("ended_at") @db.Timestamptz(6)
+  createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  employee  Employee @relation("CallTo", fields: [empId], references: [empId])
+  requester Employee @relation("CallBy", fields: [requestedBy], references: [empId])
+
+  @@index([createdAt])
+  @@index([batchId])
+  @@index([empId, createdAt])
+  @@map("contact_calls")
+}
+
+model AppSetting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("app_settings")
 }

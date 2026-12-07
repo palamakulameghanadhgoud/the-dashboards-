@@ -36,6 +36,15 @@ import { createMeetingService, type MeetingService } from './modules/meetings/se
 import { createExtensionService, type ExtensionService } from './modules/tasks/extensions.js';
 import { createTaskService, type TaskService } from './modules/tasks/service.js';
 import type { Logger } from './utils/logger.js';
+import { createMailer, type Mailer } from './modules/mail/mailer.js';
+import { createSettingsStore } from './modules/settings.js';
+import { createContactsService, type ContactsService } from './modules/contacts/service.js';
+import { createCallService, type CallService } from './modules/calls/service.js';
+import { createPlivoProvider, createTestProvider } from './modules/calls/provider.js';
+import { createAgentService, type AgentService } from './modules/agent/service.js';
+import { createFollowupAgent, type FollowupAgent } from './modules/agent/followups.js';
+import { createGoogleAuth, type GoogleAuth } from './modules/auth/google.js';
+import { createStaffImport, type StaffImport } from './modules/employees/staff-import.js';
 
 export interface Container {
   env: Env;
@@ -53,6 +62,16 @@ export interface Container {
   extensions: ExtensionService;
   reminders: ReminderService;
   meetings: MeetingService;
+  mailer: Mailer;
+  contacts: ContactsService;
+  calls: CallService;
+  agent: AgentService;
+  followups: FollowupAgent;
+  googleAuth: GoogleAuth | null;
+  staffImport: StaffImport;
+  /** Filled in once the bot has started (getMe). */
+  botInfo: { username: string | null };
+  publicUrl: string | null;
   dashboardAuth: DashboardAuth;
   dashboardUrl: string;
   bullConnection: Redis;
@@ -81,7 +100,21 @@ export function createContainer({
   const tx = createTxRunner(prisma);
   const kv = redisKeyValueStore(redis);
   const audit = createAuditService(auditRepository);
-  const employees = createEmployeeService({ db: prisma, tx, repo: employeeRepository, audit, kv });
+  const mailer = createMailer(
+    {
+      host: env.SMTP_HOST,
+      port: env.SMTP_PORT,
+      secure: env.SMTP_SECURE,
+      user: env.SMTP_USER,
+      pass: env.SMTP_PASS,
+      from: env.MAIL_FROM,
+      logBodies: env.NODE_ENV !== 'production',
+    },
+    logger,
+  );
+  const botInfo: { username: string | null } = { username: env.TELEGRAM_BOT_USERNAME?.replace(/^@/, '') ?? null };
+  const publicUrl = env.PUBLIC_BASE_URL?.replace(/\/+$/, '') ?? null;
+  const employees = createEmployeeService({ db: prisma, tx, repo: employeeRepository, audit, kv, mailer });
   const notifications = createNotificationService({
     db: prisma,
     repo: notificationRepository,
@@ -179,7 +212,74 @@ export function createContainer({
     dashboardUrl,
     logger,
   });
-  const staff = createStaffService({ db: prisma, tx, repo: employeeRepository, audit });
+  const staff = createStaffService({
+    db: prisma,
+    tx,
+    repo: employeeRepository,
+    audit,
+    allowedDomains: env.ALLOWED_EMAIL_DOMAINS,
+    mailer,
+    botLink: () => (botInfo.username ? `https://t.me/${botInfo.username}` : null),
+  });
+  const staffImport = createStaffImport({ db: prisma, repo: employeeRepository, staff, allowedDomains: env.ALLOWED_EMAIL_DOMAINS });
+  const settings = createSettingsStore(prisma);
+  const contacts = createContactsService({ db: prisma, employees, audit, notifications });
+  const calls = createCallService({
+    db: prisma,
+    employees,
+    audit,
+    notifications,
+    settings,
+    provider:
+      env.CALL_PROVIDER === 'plivo'
+        ? createPlivoProvider({ authId: env.PLIVO_AUTH_ID!, authToken: env.PLIVO_AUTH_TOKEN!, from: env.PLIVO_FROM_NUMBER! })
+        : createTestProvider(),
+    mediaDir: env.MEDIA_DIR,
+    publicUrl,
+    voice: env.PLIVO_VOICE,
+    callsPerSecond: env.CALLS_PER_SECOND,
+    dailyLimit: env.CALLS_DAILY_LIMIT,
+    logger,
+  });
+  const agentLlm = createLlmClient({ apiKey: env.ANTHROPIC_API_KEY, model: env.LLM_MODEL, timeoutMs: Math.max(env.LLM_TIMEOUT_MS, 45_000) }, logger);
+  const llmConfigured = !!(env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN);
+  const agent = createAgentService({
+    db: prisma,
+    kv,
+    llm: agentLlm,
+    llmConfigured,
+    employees,
+    tasks,
+    contacts,
+    calls,
+    defaultDueHour: env.DEFAULT_DUE_HOUR,
+    logger,
+  });
+  const followups = createFollowupAgent({
+    db: prisma,
+    kv,
+    employees,
+    notifications,
+    calls,
+    llm,
+    llmConfigured,
+    enabled: env.AGENT_FOLLOWUPS,
+    callAfterDays: env.AGENT_CALL_AFTER_DAYS,
+    logger,
+  });
+  const googleAuth =
+    env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET
+      ? createGoogleAuth(
+          {
+            clientId: env.GOOGLE_CLIENT_ID,
+            clientSecret: env.GOOGLE_CLIENT_SECRET,
+            redirectUri: `${dashboardUrl}/api/auth/google/callback`,
+            allowedDomains: env.ALLOWED_EMAIL_DOMAINS,
+          },
+          kv,
+          logger,
+        )
+      : null;
   const dashboardAuth = createDashboardAuth({ db: prisma, kv, employees, audit, dashboardUrl });
 
   return {
@@ -198,6 +298,15 @@ export function createContainer({
     extensions,
     reminders,
     meetings,
+    mailer,
+    contacts,
+    calls,
+    agent,
+    followups,
+    googleAuth,
+    staffImport,
+    botInfo,
+    publicUrl,
     dashboardAuth,
     dashboardUrl,
     bullConnection,

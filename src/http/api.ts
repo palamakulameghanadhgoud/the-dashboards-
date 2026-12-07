@@ -1,8 +1,9 @@
 import type { Employee } from '@prisma/client';
 import express, { type NextFunction, type Request, type RequestHandler, type Response, Router } from 'express';
 import { z, ZodError } from 'zod';
+import { assertCan, Permission } from '../auth/rbac.js';
 import { formatIst } from '../utils/dates.js';
-import { extensionDto, meDto, intakeDto, staffDto, updateDto } from '../dashboard/mappers.js';
+import { callDto, contactPersonDto, extensionDto, meDto, intakeDto, personDto, staffDto, updateDto } from '../dashboard/mappers.js';
 import type { ExtensionService } from '../modules/tasks/extensions.js';
 import type { MeetingService } from '../modules/meetings/service.js';
 import { minutesDocSchema } from '../modules/meetings/types.js';
@@ -15,9 +16,19 @@ import type { TaskService } from '../modules/tasks/service.js';
 import type { UpdatesService } from '../modules/updates/service.js';
 import { AppError, ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../utils/errors.js';
 import type { Logger } from '../utils/logger.js';
+import type { EmployeeService } from '../modules/employees/service.js';
+import type { ContactsService } from '../modules/contacts/service.js';
+import type { CallService } from '../modules/calls/service.js';
+import type { AgentService } from '../modules/agent/service.js';
+import type { StaffImport } from '../modules/employees/staff-import.js';
+import type { GoogleAuth } from '../modules/auth/google.js';
+import { buildStaffWorkbook } from '../modules/employees/excel.js';
 
 export const SESSION_COOKIE = 'ca_session';
-const AUDIO_UPLOAD_RE = /^\/meetings\/\d+\/audio$/;
+const AUDIO_UPLOAD_RE = /^\/(meetings\/\d+\/audio|calls\/clips\/(intro|outro))$/;
+const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+const XLSX_UPLOAD_RE = /^\/staff\/import$/;
+const OAUTH_COOKIE = 'ca_oauth';
 const MAX_AUDIO_UPLOAD = '25mb';
 
 export interface ApiDeps {
@@ -30,6 +41,13 @@ export interface ApiDeps {
   staff: StaffService;
   extensions: ExtensionService;
   meetings: MeetingService;
+  employees: EmployeeService;
+  contacts: ContactsService;
+  calls: CallService;
+  agent: AgentService;
+  staffImport: StaffImport;
+  googleAuth: GoogleAuth | null;
+  allowedDomains: string[];
   logger: Logger;
   secureCookies: boolean;
 }
@@ -80,6 +98,7 @@ function csvCell(value: unknown): string {
 
 export function createApiRouter(deps: ApiDeps): Router {
   const { auth, insights, review, intake, tasks, updates, staff, extensions, meetings, logger } = deps;
+  const { employees, contacts, calls, agent, staffImport, googleAuth } = deps;
   const router = Router();
 
   router.use(express.json({ limit: '256kb' }));
@@ -89,7 +108,10 @@ export function createApiRouter(deps: ApiDeps): Router {
     if (req.method === 'GET' || req.method === 'HEAD') return next();
     const type = req.headers['content-type'] ?? '';
     const site = req.headers['sec-fetch-site'];
-    const okType = type.startsWith('application/json') || (type.startsWith('audio/') && AUDIO_UPLOAD_RE.test(req.path));
+    const okType =
+      type.startsWith('application/json') ||
+      (type.startsWith('audio/') && AUDIO_UPLOAD_RE.test(req.path)) ||
+      ((type.startsWith(XLSX_TYPE) || type.startsWith('application/octet-stream')) && XLSX_UPLOAD_RE.test(req.path));
     if (!okType || (site && site !== 'same-origin' && site !== 'none')) {
       res.status(403).json({ error: 'forbidden', message: 'Cross-site or non-JSON request rejected.' });
       return;
@@ -122,6 +144,55 @@ export function createApiRouter(deps: ApiDeps): Router {
         next(err);
       }
     };
+
+  router.get('/auth/options', (_req, res) => {
+    res.json({ google: !!googleAuth, allowedDomains: deps.allowedDomains, botLink: staff.botLink() });
+  });
+
+  router.get('/auth/google/start', async (_req, res, next) => {
+    try {
+      if (!googleAuth) {
+        res.redirect('/login?error=google_off');
+        return;
+      }
+      const { url, state } = await googleAuth.start();
+      res.cookie(OAUTH_COOKIE, state, { httpOnly: true, sameSite: 'lax', secure: deps.secureCookies, path: '/api/auth/google', maxAge: 10 * 60 * 1000 });
+      res.redirect(url);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.get('/auth/google/callback', async (req, res, next) => {
+    try {
+      res.clearCookie(OAUTH_COOKIE, { path: '/api/auth/google' });
+      const q = z.object({ code: z.string().max(2000).optional(), state: z.string().max(200).optional(), error: z.string().max(200).optional() }).parse(req.query);
+      if (!googleAuth || q.error || !q.code || !q.state) {
+        res.redirect(`/login?error=${q.error === 'access_denied' ? 'cancelled' : 'google_failed'}`);
+        return;
+      }
+      const result = await googleAuth.finish(q.code, q.state, readCookie(req, OAUTH_COOKIE));
+      if (!result.ok) {
+        res.redirect(`/login?error=${result.reason === 'domain' ? 'domain' : result.reason === 'state' ? 'expired' : 'google_failed'}`);
+        return;
+      }
+      const emp = await employees.getActiveByEmail(result.email);
+      if (!emp) {
+        logger.info({ domain: result.email.split('@')[1] }, 'google sign-in: email not on staff list');
+        res.redirect('/login?error=not_registered');
+        return;
+      }
+      const session = await auth.signInVerified(emp.empId, 'google');
+      if (!session) {
+        res.redirect('/login?error=staff_only');
+        return;
+      }
+      res.cookie(SESSION_COOKIE, session.sessionId, cookieOptions(auth.sessionTtlSeconds));
+      res.redirect('/');
+    } catch (err) {
+      next(err);
+    }
+  });
 
   router.post('/auth/exchange', async (req, res, next) => {
     try {
@@ -357,6 +428,8 @@ export function createApiRouter(deps: ApiDeps): Router {
     designation: z.string().max(100).nullable(),
     role: z.enum(['employee', 'pa']),
     phone: z.string().max(20),
+    email: z.string().max(200).nullable().optional(),
+    salutation: z.string().max(10).nullable().optional(),
   });
 
   router.get(
@@ -389,6 +462,129 @@ export function createApiRouter(deps: ApiDeps): Router {
     authed(async (req, _res, actor) => {
       const empId = z.string().min(1).max(32).parse(req.params.empId);
       return staffDto(await staff.resetTelegram(actor, empId), actor);
+    }),
+  );
+
+  router.get(
+    '/staff/export.xlsx',
+    authed(async (_req, res, actor) => {
+      const people = await staff.list(actor, '', true);
+      const data = await buildStaffWorkbook(people);
+      res.setHeader('Content-Type', XLSX_TYPE);
+      res.setHeader('Content-Disposition', 'attachment; filename="staff-access.xlsx"');
+      res.send(data);
+    }),
+  );
+
+  router.post(
+    '/staff/import',
+    express.raw({ type: [XLSX_TYPE, 'application/octet-stream'], limit: '5mb' }),
+    authed(async (req, _res, actor) => {
+      if (!Buffer.isBuffer(req.body) || req.body.length === 0) throw new ValidationError('no file', 'Choose an Excel file.');
+      const q = z.object({ apply: z.enum(['0', '1']).default('0'), invite: z.enum(['0', '1']).default('0') }).parse(req.query);
+      return q.apply === '1' ? staffImport.apply(actor, req.body, q.invite === '1') : staffImport.preview(actor, req.body);
+    }),
+  );
+
+  router.post(
+    '/staff/invite',
+    authed(async (req, _res, actor) => {
+      const body = z.object({ empIds: z.array(z.string().min(1).max(32)).max(3000).nullable().default(null) }).parse(req.body);
+      const r = await staff.sendInvites(actor, body.empIds);
+      return { sent: r.sent.length, noEmail: r.noEmail, alreadyLinked: r.alreadyLinked.length, failed: r.failed.length };
+    }),
+  );
+
+  const recipients = {
+    empIds: z.array(z.string().min(1).max(32)).max(500).default([]),
+    departments: z.array(z.string().min(1).max(100)).max(50).default([]),
+    hodsOnly: z.boolean().default(false),
+    allStaff: z.boolean().default(false),
+  };
+
+  router.get(
+    '/contacts',
+    authed(async (_req, _res, actor) => {
+      const { people, hods } = await contacts.directory(actor);
+      return {
+        people: people.map(contactPersonDto),
+        hods: hods.map(contactPersonDto),
+        callsLive: calls.live,
+        callProvider: calls.providerName,
+        clips: await calls.clipStatus(),
+      };
+    }),
+  );
+
+  router.post(
+    '/contacts/message',
+    authed(async (req, _res, actor) => {
+      const body = z.object({ ...recipients, text: z.string().max(1500) }).parse(req.body);
+      const r = await contacts.message(actor, body, body.text);
+      return { delivered: r.delivered.map(personDto), notLinked: r.notLinked.map(personDto), failed: r.failed.map(personDto) };
+    }),
+  );
+
+  router.get(
+    '/calls',
+    authed(async (req, _res, actor) => {
+      const { limit } = z.object({ limit: z.coerce.number().int().min(1).max(300).default(100) }).parse(req.query);
+      return (await calls.recent(actor, limit)).map(callDto);
+    }),
+  );
+
+  router.post(
+    '/calls',
+    authed(async (req, _res, actor) => {
+      const body = z
+        .object({ ...recipients, spokenLine: z.string().max(200), taskId: id.nullable().default(null), alsoTelegram: z.boolean().default(true) })
+        .parse(req.body);
+      const r = await calls.place(actor, body);
+      return { batchId: r.batchId, live: r.live, calls: r.calls.map(callDto), skipped: r.skipped };
+    }),
+  );
+
+  router.post(
+    '/calls/clips/:kind',
+    express.raw({ type: 'audio/*', limit: '2mb' }),
+    authed(async (req, _res, actor) => {
+      const kind = z.enum(['intro', 'outro']).parse(req.params.kind);
+      if (!Buffer.isBuffer(req.body)) throw new ValidationError('no audio', 'Upload or record the clip first.');
+      await calls.saveClip(actor, kind, req.body, req.headers['content-type'] ?? '');
+      return calls.clipStatus();
+    }),
+  );
+
+  router.get(
+    '/calls/clips/:kind',
+    authed(async (req, res, actor) => {
+      assertCan(actor, Permission.ContactStaff);
+      const clip = await calls.readClip(z.enum(['intro', 'outro']).parse(req.params.kind));
+      if (!clip) throw new NotFoundError('recording', String(req.params.kind));
+      res.setHeader('Content-Type', clip.mime);
+      res.send(clip.data);
+    }),
+  );
+
+  router.post(
+    '/agent/plan',
+    authed((req, _res, actor) => agent.plan(actor, z.object({ text: z.string().max(2000) }).parse(req.body).text)),
+  );
+
+  router.post(
+    '/agent/plans/:planId/run',
+    authed(async (req, _res, actor) => {
+      const planId = z.string().regex(/^[A-Za-z0-9_-]{8,32}$/).parse(req.params.planId);
+      const body = z.object({ only: z.array(z.number().int().min(0).max(20)).nullable().default(null) }).parse(req.body);
+      return { results: await agent.run(actor, planId, body.only) };
+    }),
+  );
+
+  router.post(
+    '/agent/plans/:planId/discard',
+    authed(async (req, _res, actor) => {
+      await agent.discard(actor, z.string().regex(/^[A-Za-z0-9_-]{8,32}$/).parse(req.params.planId));
+      return { ok: true };
     }),
   );
 

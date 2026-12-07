@@ -4,6 +4,7 @@ import type { MeDto } from '../../src/dashboard/contract';
 import { api, ApiError, setUnauthorizedHandler } from './api';
 import { Layout } from './components/Layout';
 import { Spinner } from './components/ui';
+import { ContactsPage } from './pages/Contacts';
 import { DashboardPage } from './pages/Dashboard';
 import { DepartmentsPage } from './pages/Departments';
 import { DirectoryPage } from './pages/Directory';
@@ -87,6 +88,9 @@ function App() {
       break;
     case '/meetings':
       page = <MeetingsPage me={me} />;
+      break;
+    case '/contacts':
+      page = me.can.contactStaff ? <ContactsPage /> : <NotAllowed />;
       break;
     case '/directory':
       page = <DirectoryPage me={me} />;

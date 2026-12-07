@@ -19,6 +19,8 @@ export interface CapabilitiesDto {
   editMinutes: boolean;
   approveMinutes: boolean;
   scheduleMeetings: boolean;
+  contactStaff: boolean;
+  useAgent: boolean;
 }
 
 export interface MeDto {
@@ -54,7 +56,87 @@ export interface ExtensionDto {
 
 export interface StaffDto extends PersonDto {
   phone: string | null;
+  email: string | null;
+  salutation: string | null;
   editable: boolean;
+}
+
+export interface ContactPersonDto extends PersonDto {
+  phone: string | null;
+  isHod: boolean;
+}
+
+export interface ContactsDto {
+  people: ContactPersonDto[];
+  hods: ContactPersonDto[];
+  callsLive: boolean;
+  callProvider: string;
+  clips: Record<'intro' | 'outro', { recorded: boolean; version: number | null }>;
+}
+
+export type CallStatusDto = 'queued' | 'ringing' | 'answered' | 'completed' | 'no_answer' | 'busy' | 'failed' | 'test';
+
+export interface CallDto {
+  id: number;
+  batchId: string;
+  person: PersonDto;
+  status: CallStatusDto;
+  spokenText: string;
+  taskId: number | null;
+  durationSec: number | null;
+  error: string | null;
+  note: string | null;
+  createdAt: string;
+}
+
+export interface PlaceCallsDto {
+  batchId: string;
+  live: boolean;
+  calls: CallDto[];
+  skipped: { empId: string; name: string; reason: string }[];
+}
+
+export interface MessageResultDto {
+  delivered: PersonDto[];
+  notLinked: PersonDto[];
+  failed: PersonDto[];
+}
+
+export interface AgentPlanDto {
+  planId: string | null;
+  reply: string;
+  actions: {
+    index: number;
+    kind: 'message' | 'call' | 'create_task' | 'remind';
+    title: string;
+    detail: string;
+    recipients: { empId: string; name: string; department: string | null }[];
+    warning: string | null;
+  }[];
+}
+
+export interface AgentRunDto {
+  results: { index: number; kind: string; ok: boolean; summary: string }[];
+}
+
+export interface ImportPlanDto {
+  rows: { rowNumber: number; empId: string; name: string; action: 'create' | 'update' | 'unchanged' | 'error'; changes: string[]; message: string | null }[];
+  counts: Record<'create' | 'update' | 'unchanged' | 'error', number>;
+  created?: string[];
+  invites?: { sent: number; noEmail: number; failed: number } | null;
+}
+
+export interface InviteResultDto {
+  sent: number;
+  noEmail: string[];
+  alreadyLinked: number;
+  failed: number;
+}
+
+export interface AuthOptionsDto {
+  google: boolean;
+  allowedDomains: string[];
+  botLink: string | null;
 }
 
 export interface DirectoryPersonDto extends PersonDto {

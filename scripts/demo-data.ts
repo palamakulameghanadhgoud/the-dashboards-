@@ -1,5 +1,6 @@
 import { mkdirSync, readFileSync, rmSync, existsSync, writeFileSync } from 'node:fs';
-import { Prisma, PrismaClient, type Priority, type TaskStatus } from '@prisma/client';
+/* eslint-disable no-console -- command-line script that reports progress */
+import { PrismaClient, type Prisma, type Priority, type TaskStatus } from '@prisma/client';
 
 const IDS_FILE = 'data/demo-ids.json';
 const PRINCIPAL = '1001';
@@ -116,7 +117,7 @@ async function add(): Promise<void> {
       };
 
       // ---- Tasks across departments and every status
-      const naac = await task({ title: 'Compile NAAC criterion 3 research data', to: '2041', status: 'in_progress', due: days(3), priority: 'high', notes: [{ by: '2041', status: 'ack', note: '', hoursAgo: 26 }, { by: '2041', status: 'in_progress', note: 'Collected 60% of publication records', hoursAgo: 6 }] });
+      await task({ title: 'Compile NAAC criterion 3 research data', to: '2041', status: 'in_progress', due: days(3), priority: 'high', notes: [{ by: '2041', status: 'ack', note: '', hoursAgo: 26 }, { by: '2041', status: 'in_progress', note: 'Collected 60% of publication records', hoursAgo: 6 }] });
       await task({ title: 'Submit lab equipment budget for 2027', to: '2045', status: 'open', due: days(-1), priority: 'high', createdHoursAgo: 70 });
       await task({ title: 'Publish revised mid-semester exam timetable', to: '2043', status: 'blocked', due: days(0, 18), priority: 'critical', notes: [{ by: '2043', status: 'ack', note: '', hoursAgo: 20 }, { by: '2043', status: 'blocked', note: 'Waiting for HoDs to confirm lab slots', hoursAgo: 3 }] });
       await task({ title: 'Prepare IQAC annual quality report draft', to: '2044', status: 'ack', due: days(6), notes: [{ by: '2044', status: 'ack', note: '', hoursAgo: 10 }] });

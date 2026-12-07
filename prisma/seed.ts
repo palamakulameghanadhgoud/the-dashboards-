@@ -16,6 +16,12 @@ const employeeRow = z.object({
   department: z.string().trim().optional().default(''),
   designation: z.string().trim().optional().default(''),
   role: z.nativeEnum(Role),
+  email: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .optional()
+    .transform((v) => v || null),
   phone: z
     .string()
     .trim()
@@ -62,6 +68,7 @@ async function main(): Promise<void> {
           designation: e.designation || null,
           role: e.role,
           phone: e.phone,
+          ...(e.email ? { email: e.email } : {}),
           active: e.active,
         };
         await tx.employee.upsert({

@@ -1,6 +1,7 @@
 import { Worker, type Queue } from 'bullmq';
 import type { Redis } from 'ioredis';
 import { QUEUE_SCHEDULED } from '../config/constants.js';
+import type { FollowupAgent } from '../modules/agent/followups.js';
 import type { ReminderService } from '../modules/reminders/service.js';
 import type { Logger } from '../utils/logger.js';
 import { runEscalation } from './escalation.js';
@@ -23,6 +24,7 @@ export const JOB_HANDLERS: Record<JobName, JobHandler> = {
   [JobName.DigestPaEvening]: log(({ reminders }) => reminders.paEvening()),
   [JobName.Escalation]: runEscalation,
   [JobName.FollowupStatus]: runFollowupStatus,
+  [JobName.AgentFollowup]: log(({ followups }) => followups.run()),
 };
 
 export const ENABLED_SCHEDULES = new Set<JobName>([
@@ -31,11 +33,13 @@ export const ENABLED_SCHEDULES = new Set<JobName>([
   JobName.DigestEmployee,
   JobName.DigestEvening,
   JobName.DigestPaEvening,
+  JobName.AgentFollowup,
 ]);
 
 export async function startScheduler(
   connection: Redis,
   reminders: ReminderService,
+  followups: FollowupAgent,
   logger: Logger,
 ): Promise<{ queue: Queue; worker: Worker; close(): Promise<void> }> {
   const queue = createScheduledQueue(connection);
@@ -45,7 +49,7 @@ export async function startScheduler(
     async (job) => {
       const handler = JOB_HANDLERS[job.name as JobName];
       if (!handler) throw new Error(`no handler for job ${job.name}`);
-      await handler({ logger: logger.child({ job: job.name, jobId: job.id }), reminders });
+      await handler({ logger: logger.child({ job: job.name, jobId: job.id }), reminders, followups });
     },
     { connection: connection.duplicate(), concurrency: 1 },
   );

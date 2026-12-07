@@ -48,8 +48,61 @@ const envSchema = z
     MINUTES_TIMEOUT_MS: z.coerce.number().int().positive().default(180_000),
 
     DEFAULT_DUE_HOUR: z.coerce.number().int().min(0).max(23).default(17),
+
+    GOOGLE_CLIENT_ID: optionalString,
+    GOOGLE_CLIENT_SECRET: optionalString,
+    ALLOWED_EMAIL_DOMAINS: z
+      .string()
+      .default('klh.edu.in,kluniversity.in')
+      .transform((v) =>
+        v
+          .split(',')
+          .map((d) => d.trim().toLowerCase().replace(/^@/, ''))
+          .filter(Boolean),
+      ),
+
+    SMTP_HOST: optionalString,
+    SMTP_PORT: z.coerce.number().int().positive().default(587),
+    SMTP_SECURE: z
+      .enum(['true', 'false'])
+      .default('false')
+      .transform((v) => v === 'true'),
+    SMTP_USER: optionalString,
+    SMTP_PASS: optionalString,
+    MAIL_FROM: optionalString,
+
+    TELEGRAM_BOT_USERNAME: optionalString,
+
+    CALL_PROVIDER: z.enum(['test', 'plivo']).default('test'),
+    PLIVO_AUTH_ID: optionalString,
+    PLIVO_AUTH_TOKEN: optionalString,
+    PLIVO_FROM_NUMBER: optionalString,
+    PLIVO_VOICE: z.string().default('Polly.Aditi'),
+    CALLS_PER_SECOND: z.coerce.number().positive().max(10).default(1),
+    CALLS_DAILY_LIMIT: z.coerce.number().int().positive().default(300),
+
+    AGENT_FOLLOWUPS: z
+      .enum(['true', 'false'])
+      .default('true')
+      .transform((v) => v === 'true'),
+    AGENT_CALL_AFTER_DAYS: z.coerce.number().int().min(0).default(0),
   })
   .superRefine((env, ctx) => {
+    if (env.CALL_PROVIDER === 'plivo') {
+      for (const key of ['PLIVO_AUTH_ID', 'PLIVO_AUTH_TOKEN', 'PLIVO_FROM_NUMBER'] as const) {
+        if (!env[key]) ctx.addIssue({ code: 'custom', path: [key], message: 'required when CALL_PROVIDER=plivo' });
+      }
+      if (!env.PUBLIC_BASE_URL?.startsWith('https://')) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['PUBLIC_BASE_URL'],
+          message: 'a public https URL is required for real calls (the provider fetches the call script from it)',
+        });
+      }
+    }
+    if (Boolean(env.GOOGLE_CLIENT_ID) !== Boolean(env.GOOGLE_CLIENT_SECRET)) {
+      ctx.addIssue({ code: 'custom', path: ['GOOGLE_CLIENT_SECRET'], message: 'set both GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET' });
+    }
     if (env.TELEGRAM_MODE === 'webhook') {
       if (!env.PUBLIC_BASE_URL?.startsWith('https://')) {
         ctx.addIssue({

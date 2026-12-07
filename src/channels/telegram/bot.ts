@@ -5,6 +5,7 @@ import { registerAssignCallbacks } from './callbacks/assign.js';
 import { registerExtensionCallbacks, handleExtensionText } from './callbacks/extension.js';
 import { registerTaskCallbacks } from './callbacks/task.js';
 import { registerAssignCommand } from './commands/assign.js';
+import { registerAgentHandlers } from './commands/ai.js';
 import { registerHelpCommand } from './commands/help.js';
 import { registerIntakeHandlers } from './commands/intake.js';
 import { registerMeetingHandlers } from './commands/meetings.js';
@@ -24,6 +25,7 @@ export const BOT_COMMANDS = [
   { command: 'minutes', description: 'Record a meeting and get AI minutes (Principal / PA)' },
   { command: 'done', description: 'Finish recording a meeting' },
   { command: 'cancel', description: 'Stop the current recording or request' },
+  { command: 'ai', description: 'Tell the AI what to do, e.g. /ai call all CSE HoDs about NAAC (Principal / PA)' },
   { command: 'dashboard', description: 'Sign-in link for the web dashboard (Principal / PA)' },
   { command: 'help', description: 'What I can do' },
 ];
@@ -82,6 +84,7 @@ export function configureBot(bot: Bot<BotContext>, deps: BotDeps): void {
   registerAssignCallbacks(guarded, deps);
   registerTaskCallbacks(guarded, deps);
   registerExtensionCallbacks(guarded, deps);
+  registerAgentHandlers(guarded, deps);
   registerUnlinkedTextFallback(guarded, deps);
 
   guarded.on('callback_query:data', (ctx) =>

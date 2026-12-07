@@ -31,6 +31,10 @@ export const NotificationType = {
   MeetingMinutes: 'meeting.minutes',
   MeetingDraftReady: 'meeting.draft_ready',
   MeetingApprovalRequested: 'meeting.approval_requested',
+  DirectMessage: 'contact.message',
+  CallNotice: 'contact.call',
+  AgentFollowup: 'agent.followup',
+  AgentSummary: 'agent.summary',
 } as const;
 
 export type NotificationType = (typeof NotificationType)[keyof typeof NotificationType];

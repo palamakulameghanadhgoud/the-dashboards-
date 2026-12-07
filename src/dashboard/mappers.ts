@@ -16,7 +16,11 @@ import type {
   UpdateDto,
   StaffDto,
   ExtensionDto,
+  ContactPersonDto,
+  CallDto,
 } from './contract.js';
+import { isHod } from '../modules/contacts/recipients.js';
+import type { CallWithPerson } from '../modules/calls/service.js';
 
 const iso = (d: Date | null | undefined): string | null => (d ? d.toISOString() : null);
 
@@ -32,6 +36,8 @@ export function capabilities(actor: Actor): CapabilitiesDto {
     editMinutes: can(actor, Permission.MomEdit),
     approveMinutes: can(actor, Permission.MomApprove),
     scheduleMeetings: can(actor, Permission.MeetingSchedule),
+    contactStaff: can(actor, Permission.ContactStaff),
+    useAgent: can(actor, Permission.AgentUse),
   };
 }
 
@@ -75,7 +81,26 @@ export function extensionDto(r: ExtensionWithTask, now: Date): ExtensionDto {
 export function staffDto(e: Employee, actor: Actor): StaffDto {
   const editable =
     e.role === 'principal' ? actor.empId === e.empId : e.role === 'pa' ? actor.role === 'principal' || actor.empId === e.empId : true;
-  return { ...personDto(e), phone: e.phone, editable };
+  return { ...personDto(e), phone: e.phone, email: e.email, salutation: e.salutation, editable };
+}
+
+export function contactPersonDto(e: Employee): ContactPersonDto {
+  return { ...personDto(e), phone: e.phone, isHod: isHod(e) };
+}
+
+export function callDto(c: CallWithPerson): CallDto {
+  return {
+    id: c.id,
+    batchId: c.batchId,
+    person: personDto(c.employee),
+    status: c.status,
+    spokenText: c.spokenText,
+    taskId: c.taskId,
+    durationSec: c.durationSec,
+    error: c.error,
+    note: c.hangupCause,
+    createdAt: c.createdAt.toISOString(),
+  };
 }
 
 export function taskDto(t: TaskRow, now: Date): TaskDto {

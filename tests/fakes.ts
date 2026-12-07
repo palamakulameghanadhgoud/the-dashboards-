@@ -8,6 +8,7 @@ import { createAuditService } from '../src/modules/audit/service.js';
 import type { AuditEntry } from '../src/modules/audit/types.js';
 import type { EmployeeRepository } from '../src/modules/employees/repository.js';
 import { createEmployeeService } from '../src/modules/employees/service.js';
+import type { Mailer, MailMessage } from '../src/modules/mail/mailer.js';
 import type {
   NotificationLogEntry,
   NotificationRepository,
@@ -30,6 +31,8 @@ export function employee(empId: string, name: string, role: Role, extra: Partial
     designation: null,
     telegramChatId: BigInt(Number(empId) * 10),
     phone: `90000${empId.padStart(5, '0')}`,
+    email: null,
+    salutation: null,
     active: true,
     createdAt: new Date(0),
     updatedAt: new Date(0),
@@ -196,7 +199,15 @@ export function buildHarness(opts: { now?: Date; seed?: Employee[] } = {}) {
   const employeeRepo = memoryEmployeeRepo(
     opts.seed ?? [PRINCIPAL, PA, RAVI_KUMAR, PRIYA, RAVI_TEJA, UNLINKED, INACTIVE],
   );
-  const employees = createEmployeeService({ db, tx, repo: employeeRepo, audit, kv });
+  const mails: MailMessage[] = [];
+  const mailer: Mailer = {
+    configured: true,
+    send: async (m) => {
+      mails.push(m);
+      return true;
+    },
+  };
+  const employees = createEmployeeService({ db, tx, repo: employeeRepo, audit, kv, mailer });
 
   const sent: { chatId: bigint; message: OutboundMessage }[] = [];
   const sender: MessageSender = {
@@ -231,5 +242,5 @@ export function buildHarness(opts: { now?: Date; seed?: Employee[] } = {}) {
     clock: () => now,
   });
 
-  return { now, kv, employees, employeeRepo, tasks, taskRepo, auditEntries, sent, sender, notificationLog };
+  return { now, kv, employees, employeeRepo, tasks, taskRepo, auditEntries, sent, sender, notificationLog, mails };
 }

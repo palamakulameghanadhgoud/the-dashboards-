@@ -8,7 +8,8 @@ export type CallbackPayload =
   | { kind: 'ext_request'; taskId: number }
   | { kind: 'ext_decide'; approve: boolean; requestId: number }
   | { kind: 'meeting_capture'; meetingId: number }
-  | { kind: 'meeting_new' };
+  | { kind: 'meeting_new' }
+  | { kind: 'agent'; run: boolean; planId: string };
 
 export const callbackData = {
   task: (action: TaskAction, taskId: number) => `tk:${action}:${taskId}`,
@@ -19,7 +20,10 @@ export const callbackData = {
   extDecide: (approve: boolean, requestId: number) => `ex:${approve ? 'ok' : 'no'}:${requestId}`,
   meetingCapture: (meetingId: number) => `mt:cap:${meetingId}`,
   meetingNew: () => 'mt:new',
+  agent: (run: boolean, planId: string) => `ag:${run ? 'ok' : 'no'}:${planId}`,
 };
+
+const AGENT_RE = /^ag:(ok|no):([A-Za-z0-9_-]{8,32})$/;
 
 const EXT_REQ_RE = /^ex:rq:(\d{1,10})$/;
 const EXT_DECIDE_RE = /^ex:(ok|no):(\d{1,10})$/;
@@ -46,5 +50,7 @@ export function parseCallbackData(data: string): CallbackPayload | null {
   m = MEETING_RE.exec(data);
   if (m) return { kind: 'meeting_capture', meetingId: Number(m[1]) };
   if (data === 'mt:new') return { kind: 'meeting_new' };
+  m = AGENT_RE.exec(data);
+  if (m) return { kind: 'agent', run: m[1] === 'ok', planId: m[2]! };
   return null;
 }

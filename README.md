@@ -2,7 +2,7 @@
 
 Telegram bot (and, from Phase 4, an Alexa skill) for the Principal's office. It replaces the PA's paper notes: assigns tasks to employees by emp ID, records meetings and minutes, tracks follow-ups and sends reminders.
 
-**Status: Phase 1 (Core)**: full database schema, employee/holiday import, Telegram `/start` linking, RBAC, task assignment by text with a confirm card, DM to the assignee with Acknowledge / Need help / Done, notifications back to the assigner, and an audit log on every write.
+**What it does:** task assignment by text or voice with a confirm card, staff acknowledgements and reminders, meeting minutes, Principal and PA dashboards, Google sign-in for @klh.edu.in / @kluniversity.in accounts, staff access managed through an Excel sheet, Telegram linking by employee ID plus a code emailed to the college address, quick calls and messages to people, departments or all HoDs (with keyboard shortcuts), an AI command box (dashboard Ctrl+K and `/ai` in Telegram, always confirmed before anything runs), AI follow-ups on overdue tasks, and an audit log on every write.
 
 ## Stack
 
@@ -93,6 +93,8 @@ Each is sent at most once per person per day. To send one now for testing: `npm 
 The KLH logo is in `web/public/klh-logo.png` (sidebar, sign-in page) and `web/public/klh-emblem.png` (browser tab). Replace both files with the official artwork and run `npm run build:web`.
 
 ## 4. Run in production
+
+Full step-by-step hosting guide (Ubuntu, HTTPS, Google sign-in, email, phone calls, backups): see [DEPLOY.md](DEPLOY.md).
 
 Build once, then run the API and the worker as two long-running processes (Windows service, systemd, pm2 or similar):
 

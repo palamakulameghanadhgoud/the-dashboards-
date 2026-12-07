@@ -1,4 +1,5 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { AskAi } from './AskAi';
 import type { MeDto, OverviewDto, SummaryDto } from '../../../src/dashboard/contract';
 import { ROLE_LABEL } from '../format';
 import { useApi } from '../hooks';
@@ -81,6 +82,7 @@ export const NAV: NavSection[] = [
   {
     title: 'Office',
     items: [
+      { to: '/contacts', label: 'Call & message', icon: '📞', show: (me) => me.can.contactStaff },
       { to: '/updates', label: 'Updates', icon: '📣' },
       { to: '/directory', label: 'Staff directory', icon: '👥' },
     ],
@@ -103,6 +105,19 @@ export function Layout({ me, onLogout, children }: { me: MeDto; onLogout: () => 
   const [open, setOpen] = useState(false);
   const { data } = useApi<OverviewDto>('/overview', 60_000);
   const summary = data?.summary;
+  const [ai, setAi] = useState(false);
+
+  useEffect(() => {
+    if (!me.can.useAgent) return;
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setAi(true);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [me.can.useAgent]);
 
   return (
     <div className="app">
@@ -149,9 +164,16 @@ export function Layout({ me, onLogout, children }: { me: MeDto; onLogout: () => 
       <main className="main">
         <div className="topbar">
           <button className="btn small hamburger" onClick={() => setOpen((o) => !o)} aria-label="Menu">☰</button>
-          <img src="/klh-logo.png" alt="KLH" style={{ height: 34 }} />
+          <img className="topbar-logo" src="/klh-logo.png" alt="KLH" style={{ height: 34 }} />
+          <span className="spacer" />
+          {me.can.useAgent ? (
+            <button className="btn ai-btn" onClick={() => setAi(true)} title="Ctrl + K">
+              ✨ Ask AI <span className="small" style={{ opacity: 0.8 }}>Ctrl K</span>
+            </button>
+          ) : null}
         </div>
         {children}
+        {ai ? <AskAi onClose={() => setAi(false)} /> : null}
       </main>
     </div>
   );
