@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { Db, TxRunner } from '../src/db/prisma.js';
 import { createAuditService } from '../src/modules/audit/service.js';
 import { createGoogleAuth } from '../src/modules/auth/google.js';
-import { createPlivoProvider } from '../src/modules/calls/provider.js';
-import { spokenName, spokenText, taskSpokenLine } from '../src/modules/calls/service.js';
+import { createPlivoProvider, createVobizProvider } from '../src/modules/calls/provider.js';
+import { createCallService, taskReason } from '../src/modules/calls/service.js';
 import { isHod, resolveRecipients } from '../src/modules/contacts/recipients.js';
 import { buildStaffWorkbook, parseStaffWorkbook } from '../src/modules/employees/excel.js';
 import { createStaffImport } from '../src/modules/employees/staff-import.js';
@@ -32,12 +32,79 @@ describe('recipients', () => {
   });
 });
 
-describe('call wording', () => {
-  it('adds the title unless the name already has one', () => {
-    expect(spokenName(HOD_CSE)).toBe('Dr. Ravi Kumar');
-    expect(spokenName({ name: 'Dr. A. Ramakrishna', salutation: 'Dr.' })).toBe('Dr. A. Ramakrishna');
-    expect(spokenText(HOD_CSE, 'the NAAC report.')).toBe('Dr. Ravi Kumar, this is regarding the NAAC report.');
-    expect(taskSpokenLine('Submit IQAC data ')).toBe('the task: Submit IQAC data');
+describe('calls', () => {
+  it('words the call reason for a task', () => {
+    expect(taskReason('Submit IQAC data. ')).toBe('the task: Submit IQAC data');
+  });
+
+  it('places a Vobiz call with its auth headers and callback URLs', async () => {
+    const seen: { url: string; body: Record<string, unknown>; headers: Headers }[] = [];
+    const fake = (async (url: string, init: RequestInit) => {
+      seen.push({ url, body: JSON.parse(String(init.body)) as Record<string, unknown>, headers: new Headers(init.headers) });
+      return new Response(JSON.stringify({ api_id: 'x', message: 'Call fired', request_uuid: 'vb-1' }), { status: 200 });
+    }) as unknown as typeof fetch;
+    const p = createVobizProvider({ authId: 'MA_ID', authToken: 'tok', from: '+91 80 1234 5678', fetchFn: fake });
+    const r = await p.place({ to: '9876543210', answerUrl: 'https://x/voice/answer/t', hangupUrl: 'https://x/voice/hangup/t', ringTimeoutSec: 30 });
+    expect(r.providerCallId).toBe('vb-1');
+    expect(seen[0]!.url).toBe('https://api.vobiz.ai/api/v1/Account/MA_ID/Call/');
+    expect(seen[0]!.headers.get('x-auth-id')).toBe('MA_ID');
+    expect(seen[0]!.headers.get('x-auth-token')).toBe('tok');
+    expect(seen[0]!.body).toMatchObject({ from: '918012345678', to: '919876543210', answer_url: 'https://x/voice/answer/t', hangup_url: 'https://x/voice/hangup/t', hangup_on_ring: 30 });
+
+    const broke = createVobizProvider({ authId: 'A', authToken: 'B', from: '1', fetchFn: (async () => new Response('{}', { status: 402 })) as unknown as typeof fetch });
+    await expect(broke.place({ to: '9876543210', answerUrl: 'a', hangupUrl: 'b', ringTimeoutSec: 30 })).rejects.toThrow(/balance/);
+  });
+
+  function callHarness(recorded: boolean) {
+    const call = { id: 1, token: 't'.repeat(32), status: 'ringing', providerCallId: 'vb-1' } as Record<string, unknown>;
+    const db = {
+      contactCall: {
+        findUnique: async () => ({ ...call }),
+        updateMany: async ({ data }: { data: Record<string, unknown> }) => {
+          Object.assign(call, data);
+          return { count: 1 };
+        },
+        count: async () => 0,
+      },
+    } as unknown as Db;
+    const settings = { get: async () => (recorded ? { message: { file: 'm.mp3', ext: 'mp3', version: 3 } } : null), set: async () => undefined };
+    const svc = createCallService({
+      db,
+      employees: { listActive: async () => [HOD_CSE] } as never,
+      audit: createAuditService({ insert: async () => undefined }),
+      notifications: {} as never,
+      settings: settings as never,
+      provider: { name: 'vobiz', live: true, place: async () => ({ providerCallId: 'vb-1' }) },
+      mediaDir: 'data/media',
+      publicUrl: 'https://office.example.test',
+      callsPerSecond: 1,
+      dailyLimit: 300,
+      logger: silentLogger,
+    });
+    return { svc, call };
+  }
+
+  it('plays only the recorded message, twice, and no computer voice', async () => {
+    const { svc, call } = callHarness(true);
+    const xml = await svc.answerXml('t'.repeat(32));
+    expect(xml).toContain('<Play loop="2">https://office.example.test/voice/clips/message.mp3?v=3</Play>');
+    expect(xml).not.toContain('<Speak');
+    expect(call.status).toBe('answered');
+    expect(await callHarness(false).svc.answerXml('t'.repeat(32))).toContain('<Hangup/>');
+  });
+
+  it('refuses live calls until the message is recorded', async () => {
+    await expect(callHarness(false).svc.place(PA, { empIds: ['2041'] })).rejects.toMatchObject({ userMessage: expect.stringMatching(/Record the call message/) });
+  });
+
+  it('reads Vobiz hangup callbacks', async () => {
+    const { svc, call } = callHarness(true);
+    call.status = 'ringing';
+    await svc.hangup('t'.repeat(32), { CallStatus: 'completed', HangupCause: 'NO_ANSWER' });
+    expect(call.status).toBe('no_answer');
+    const b = callHarness(true);
+    await b.svc.hangup('t'.repeat(32), { CallStatus: 'completed', AnswerTime: '2026-12-07 10:00:00', EndTime: '2026-12-07 10:00:24' });
+    expect(b.call).toMatchObject({ status: 'completed', durationSec: 24 });
   });
 
   it('places a Plivo call with Indian numbering and callback URLs', async () => {

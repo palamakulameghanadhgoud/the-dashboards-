@@ -8,7 +8,7 @@ You need:
 - A domain name pointing at it, for example `assistant.klh.edu.in` (an `A` record to the server's IP).
 - The Telegram bot token from @BotFather.
 - A Claude API key (for voice notes, meeting minutes and the AI assistant).
-- Optional: a Google OAuth client, an SMTP mailbox and a phone-call provider account (sections 6–8).
+- Optional: a Google OAuth client, an SMTP mailbox and a Vobiz account for phone calls (sections 6–8).
 
 ## 1. Install the software
 
@@ -124,25 +124,30 @@ MAIL_FROM="Principal's Office <noreply@klh.edu.in>"
 
 Google limits a Workspace mailbox to about 2,000 emails a day, which is plenty for invites and codes. Any other SMTP service (Zoho, Amazon SES, Brevo) works the same way.
 
-## 8. Phone calls
+## 8. Phone calls (Vobiz)
 
-Calls stay in **test mode** (`CALL_PROVIDER=test`) until you add a provider: everything is logged on the Call & message page, but nothing is dialled.
+Every call plays one fixed message that you record yourself. Nothing is read out by a computer voice and nothing changes per person: the person picks up, hears your recording twice, and the call ends.
 
-For Plivo:
+Until you add the Vobiz keys, calls stay in **test mode** (`CALL_PROVIDER=test`). In test mode every call is logged on the Call & message page, but no phone rings.
+
+1. In the Vobiz console, rent an Indian number and copy your **Auth ID** and **Auth Token**.
+2. In `.env`:
 
 ```ini
-CALL_PROVIDER=plivo
-PLIVO_AUTH_ID=...
-PLIVO_AUTH_TOKEN=...
-PLIVO_FROM_NUMBER=+91XXXXXXXXXX   # a number rented in your Plivo account
-PLIVO_VOICE=Polly.Aditi
+CALL_PROVIDER=vobiz
+VOBIZ_AUTH_ID=...
+VOBIZ_AUTH_TOKEN=...
+VOBIZ_FROM_NUMBER=+91XXXXXXXXXX
 CALLS_PER_SECOND=1
 CALLS_DAILY_LIMIT=300
 ```
 
-Plivo fetches what to say from `https://<your domain>/voice/answer/...` and reports the result to `/voice/hangup/...`, so `PUBLIC_BASE_URL` must be the public https address. Record the intro and closing clips once under **Call & message → 🎙️ Recordings & call log**.
+3. Restart the service, then open **Call & message → 🎙️ Call recording & log**. Record the message, or upload an MP3/WAV file, for example: "Namaste. This is a call from the Principal's office, KLH Aziznagar. Please come to the Principal's office right now. Thank you." Live calls are refused until a recording exists.
+4. Make one test call to your own number from the dashboard before calling staff.
 
-Indian rules: automated calls to Indian numbers need DLT registration of the caller (TRAI). Ask the provider to complete this before going live.
+When someone answers, Vobiz fetches `https://<your domain>/voice/answer/...` to get the recording. When the call ends, it reports the result to `/voice/hangup/...`. So `PUBLIC_BASE_URL` must be the public https address, and the recording URL must be reachable from the internet. Each call link contains its own random token.
+
+Indian rules: automated calls to Indian numbers need the caller registered on DLT (TRAI). Ask Vobiz to complete this before calling staff in bulk.
 
 ## 9. Run it as a service
 
@@ -246,5 +251,7 @@ sudo systemctl restart campus-assistant
 | Google says `redirect_uri_mismatch` | The redirect URI in Google Cloud must be exactly `<PUBLIC_BASE_URL>/api/auth/google/callback`. |
 | "Your email is not on the staff list" | Add that college email to the Principal or PA record. |
 | No link code email | SMTP settings; the log shows the mail error. Check spam. |
-| Calls show "test" | `CALL_PROVIDER=plivo` and its keys, then restart. |
+| Calls show "test" | `CALL_PROVIDER=vobiz` and its keys, then restart. |
+| "Record the call message first" | Record or upload it under Call & message → 🎙️ Call recording & log. |
+| Call fails with "vobiz 402" | Top up the Vobiz balance. |
 | `/healthz` fails | `systemctl status postgresql redis-server`. |

@@ -5,25 +5,25 @@ import type { Logger } from '../utils/logger.js';
 const TOKEN_RE = /^[A-Za-z0-9_-]{32}$/;
 
 /**
- * Public routes the calling provider (Plivo) uses during a call. No dashboard login here:
+ * Public routes the calling provider (Vobiz or Plivo) uses during a call. No dashboard login here:
  * each call has its own unguessable token, and the clips are the office's generic greeting.
  */
 export function createVoiceRouter(calls: CallService, logger: Logger): Router {
   const router = Router();
-  router.use(express.urlencoded({ extended: false, limit: '64kb' }));
+  router.use(express.urlencoded({ extended: false, limit: '64kb' }), express.json({ limit: '64kb' }));
 
   const answer: express.RequestHandler = async (req, res) => {
     const token = String(req.params.token);
     res.type('application/xml');
     if (!TOKEN_RE.test(token)) {
-      res.send('<Response><Hangup/></Response>');
+      res.send('<?xml version="1.0" encoding="UTF-8"?><Response><Hangup/></Response>');
       return;
     }
     try {
       res.send(await calls.answerXml(token));
     } catch (err) {
       logger.error({ err }, 'voice answer failed');
-      res.send('<Response><Hangup/></Response>');
+      res.send('<?xml version="1.0" encoding="UTF-8"?><Response><Hangup/></Response>');
     }
   };
   router.post('/answer/:token', answer);
@@ -38,7 +38,7 @@ export function createVoiceRouter(calls: CallService, logger: Logger): Router {
   });
 
   router.get('/clips/:file', async (req, res) => {
-    const m = /^(intro|outro)\.(mp3|wav)$/.exec(String(req.params.file));
+    const m = /^(message)\.(mp3|wav)$/.exec(String(req.params.file));
     const clip = m ? await calls.readClip(m[1]!).catch(() => null) : null;
     if (!clip) {
       res.status(404).end();

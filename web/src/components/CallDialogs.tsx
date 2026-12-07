@@ -66,52 +66,32 @@ const body = (r: Recipients) => ({
   allStaff: !!r.allStaff,
 });
 
-/** Plays intro clip → spoken part (browser voice) → outro clip, roughly as the phone will. */
-async function playPreview(spoken: string, clips: ContactsDto['clips'] | undefined) {
-  const playClip = (kind: 'intro' | 'outro', fallback: string) =>
-    new Promise<void>((resolve) => {
-      if (clips?.[kind].recorded) {
-        const a = new Audio(`/api/calls/clips/${kind}?v=${clips[kind].version}`);
-        a.onended = () => resolve();
-        a.onerror = () => resolve();
-        void a.play().catch(() => resolve());
-      } else speak(fallback).then(resolve);
-    });
-  const speak = (text: string) =>
-    new Promise<void>((resolve) => {
-      if (!('speechSynthesis' in window)) return resolve();
-      const u = new SpeechSynthesisUtterance(text);
-      u.lang = 'en-IN';
-      u.onend = () => resolve();
-      u.onerror = () => resolve();
-      window.speechSynthesis.speak(u);
-    });
-  await playClip('intro', "This is a call from the Principal's office.");
-  await speak(spoken);
-  await playClip('outro', "Please come to the Principal's office right now. Thank you.");
-}
+const MESSAGE_HINT = '“Namaste. This is a call from the Principal’s office, KLH Aziznagar. Please come to the Principal’s office right now. Thank you.”';
 
 export function CallDialog({
   recipients,
-  initialLine = '',
+  initialReason = '',
   taskId = null,
   onClose,
   onPlaced,
 }: {
   recipients: Recipients;
-  initialLine?: string;
+  initialReason?: string;
   taskId?: number | null;
   onClose: () => void;
   onPlaced?: () => void;
 }) {
   const toast = useToast();
   const contacts = useApi<ContactsDto>('/contacts');
-  const [line, setLine] = useState(initialLine);
+  const [reason, setReason] = useState(initialReason);
   const [alsoTelegram, setAlsoTelegram] = useState(true);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<PlaceCallsDto | null>(null);
+  const [recording, setRecording] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const live = contacts.data?.callsLive ?? false;
+  const clip = contacts.data?.clips.message;
+  const needsRecording = live && clip && !clip.recorded;
   const batch = useApi<CallDto[]>(result && live ? '/calls?limit=200' : null, 3000);
   const calls = result ? (batch.data?.filter((c) => c.batchId === result.batchId) ?? result.calls) : [];
 
@@ -120,7 +100,7 @@ export function CallDialog({
   const place = async () => {
     setBusy(true);
     try {
-      const r = await api.post<PlaceCallsDto>('/calls', { ...body(recipients), spokenLine: line, taskId, alsoTelegram });
+      const r = await api.post<PlaceCallsDto>('/calls', { ...body(recipients), reason: reason.trim() || null, taskId, alsoTelegram });
       setResult(r);
       toast(r.live ? `Calling ${r.calls.length}…` : `Test mode: ${r.calls.length} call(s) logged, no phone rang.`, 'ok');
       onPlaced?.();
@@ -131,55 +111,53 @@ export function CallDialog({
     }
   };
 
-  const example = `${recipients.empIds?.length === 1 ? recipients.label : 'Dr. Ravi Kumar'}, this is regarding ${line.trim() || '…'}.`;
   const done = calls.length > 0 && calls.every((c) => FINAL.includes(c.status));
 
   return (
-    <Modal title={`📞 Call ${recipients.label}`} sub="Automated call: your recorded greeting, then their name and the reason, then “Please come to the Principal’s office”." onClose={onClose}>
+    <Modal title={`📞 Call ${recipients.label}`} sub="Automated call that plays your recorded message twice." onClose={onClose}>
       {!result ? (
         <>
           {contacts.data && !live ? (
             <div className="notice amber">Test mode: no calling service is connected yet, so phones will not ring. Calls are still logged and the Telegram message is sent.</div>
           ) : null}
+          <div className="panel small">
+            {clip?.recorded ? (
+              <>
+                <div>🎙️ The call plays your recorded message:</div>
+                <audio controls src={`/api/calls/clips/message?v=${clip.version}`} />
+              </>
+            ) : (
+              <div>🎙️ No call message recorded yet.{needsRecording ? ' Record it before calling.' : ''}</div>
+            )}
+            <div className="row">
+              <button className="btn small" onClick={() => setRecording(true)}>{clip?.recorded ? 'Change the recording' : 'Record the message'}</button>
+            </div>
+          </div>
           <div className="field">
-            <label htmlFor="call-line">The call is about</label>
+            <label htmlFor="call-reason">Reason (optional, for the call log and the Telegram note; not spoken)</label>
             <input
-              id="call-line"
+              id="call-reason"
               ref={inputRef}
               className="input"
-              value={line}
+              value={reason}
               maxLength={160}
               placeholder="e.g. the NAAC criterion 3 report"
-              onChange={(e) => setLine(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && line.trim() && !busy && void place()}
+              onChange={(e) => setReason(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && !busy && !needsRecording && void place()}
             />
           </div>
-          <div className="panel small">
-            <div>
-              🎙️ <i>{contacts.data?.clips.intro.recorded ? 'Your recorded greeting' : '“This is a call from the Principal’s office.”'}</i>
-            </div>
-            <div>
-              🤖 “{example}”
-            </div>
-            <div>
-              🎙️ <i>{contacts.data?.clips.outro.recorded ? 'Your recorded closing' : '“Please come to the Principal’s office right now.”'}</i>
-            </div>
-            <div className="row">
-              <button className="btn small" disabled={!line.trim()} onClick={() => void playPreview(example, contacts.data?.clips)}>▶ Hear a preview</button>
-              <span className="muted">The message plays twice. Keep it short so the call stays under 30 seconds.</span>
-            </div>
-          </div>
           <label className="small" style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-            <input type="checkbox" checked={alsoTelegram} onChange={(e) => setAlsoTelegram(e.target.checked)} /> Also send it on Telegram
+            <input type="checkbox" checked={alsoTelegram} onChange={(e) => setAlsoTelegram(e.target.checked)} /> Also send a Telegram note
           </label>
           <div className="row">
             <span className="muted small">Press Enter to call</span>
             <span className="spacer" />
             <button className="btn" onClick={onClose}>Cancel</button>
-            <button className="btn primary" disabled={busy || !line.trim()} onClick={place}>
+            <button className="btn primary" disabled={busy || !!needsRecording} onClick={place}>
               {busy ? 'Placing calls…' : `📞 Call ${recipients.label}`}
             </button>
           </div>
+          {recording ? <ClipSettings onClose={() => { setRecording(false); void contacts.reload(); }} /> : null}
         </>
       ) : (
         <>
@@ -279,7 +257,7 @@ export function MessageDialog({ recipients, initialText = '', onClose }: { recip
   );
 }
 
-/** Records mono 16 kHz WAV in the browser (phone networks play WAV/MP3, not WebM). */
+/** Records mono 8 kHz WAV (what phone lines carry) in the browser (phone networks play WAV/MP3, not WebM). */
 function useWavRecorder() {
   const [recording, setRecording] = useState(false);
   const state = useRef<{ ctx: AudioContext; stream: MediaStream; node: ScriptProcessorNode; chunks: Float32Array[] } | null>(null);
@@ -313,7 +291,7 @@ function useWavRecorder() {
       all.set(c, o);
       o += c.length;
     }
-    const target = 16000;
+    const target = 8000;
     const ratio = rate / target;
     const samples = Math.floor(all.length / ratio);
     const buf = new DataView(new ArrayBuffer(44 + samples * 2));
@@ -341,12 +319,8 @@ function useWavRecorder() {
   return { recording, start, stop };
 }
 
-const CLIP_HINT = {
-  intro: '“This is a call from the Principal’s office, KLH Aziznagar.”',
-  outro: '“Please come to the Principal’s office right now. Thank you.”',
-} as const;
-
-function ClipBox({ kind, info, onSaved }: { kind: 'intro' | 'outro'; info: ContactsDto['clips']['intro']; onSaved: () => void }) {
+function ClipBox({ info, onSaved }: { info: ContactsDto['clips']['message']; onSaved: () => void }) {
+  const kind = 'message';
   const toast = useToast();
   const rec = useWavRecorder();
   const [draft, setDraft] = useState<Blob | null>(null);
@@ -371,11 +345,11 @@ function ClipBox({ kind, info, onSaved }: { kind: 'intro' | 'outro'; info: Conta
   return (
     <div className="clip-box">
       <div className="row">
-        <b>{kind === 'intro' ? '1. Greeting (start of call)' : '2. Closing (end of call)'}</b>
+        <b>Call message</b>
         <span className="spacer" />
-        {info.recorded ? <Chip tone="green">Recorded</Chip> : <Chip tone="grey">Using computer voice</Chip>}
+        {info.recorded ? <Chip tone="green">Recorded</Chip> : <Chip tone="amber">Not recorded</Chip>}
       </div>
-      <div className="muted small">Say: {CLIP_HINT[kind]}</div>
+      <div className="muted small">For example: {MESSAGE_HINT} Keep it under 20 seconds; it plays twice.</div>
       {url ? <audio controls src={url} /> : null}
       <div className="row">
         {rec.recording ? (
@@ -413,7 +387,7 @@ export function ClipSettings({ onClose }: { onClose: () => void }) {
   const contacts = useApi<ContactsDto>('/contacts');
   const recent = useApi<CallDto[]>('/calls?limit=50');
   return (
-    <Modal title="🎙️ Call recordings & log" sub="Record the greeting and closing once in your own voice. The person’s name and the reason are spoken by the computer in between." onClose={onClose} wide>
+    <Modal title="🎙️ Call recording & log" sub="Record one message in your own voice. Every call plays exactly this recording, twice." onClose={onClose} wide>
       {contacts.data ? (
         <>
           <div className={`notice ${contacts.data.callsLive ? 'teal' : 'amber'}`}>
@@ -421,8 +395,7 @@ export function ClipSettings({ onClose }: { onClose: () => void }) {
               ? `Calls are live (${contacts.data.callProvider}).`
               : 'Test mode: no calling service connected yet. Add the provider keys in .env (see DEPLOY.md) to make phones ring.'}
           </div>
-          <ClipBox kind="intro" info={contacts.data.clips.intro} onSaved={() => void contacts.reload()} />
-          <ClipBox kind="outro" info={contacts.data.clips.outro} onSaved={() => void contacts.reload()} />
+          <ClipBox info={contacts.data.clips.message} onSaved={() => void contacts.reload()} />
         </>
       ) : null}
       <h3 style={{ fontSize: 14 }}>Recent calls</h3>
@@ -434,7 +407,7 @@ export function ClipSettings({ onClose }: { onClose: () => void }) {
                 <td className="small muted" style={{ whiteSpace: 'nowrap' }}>{fmtDateTime(c.createdAt)}</td>
                 <td>
                   <div className="cell-title">{c.person.name}</div>
-                  <div className="cell-sub">“{c.spokenText}”</div>
+                  {c.reason ? <div className="cell-sub">{c.reason}</div> : null}
                 </td>
                 <td>
                   <CallStatusChip status={c.status} />

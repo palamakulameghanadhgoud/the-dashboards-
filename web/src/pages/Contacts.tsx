@@ -89,7 +89,7 @@ export function ContactsPage() {
         }
         actions={
           <>
-            <button className="btn" onClick={() => setDialog({ kind: 'clips' })}>🎙️ Recordings & call log</button>
+            <button className="btn" onClick={() => setDialog({ kind: 'clips' })}>🎙️ Call recording & log</button>
             {hods.length ? (
               <>
                 <button className="btn" onClick={() => setDialog({ kind: 'message', recipients: { hodsOnly: true, label: `all HoDs (${hods.length})` } })}>💬 Message all HoDs</button>

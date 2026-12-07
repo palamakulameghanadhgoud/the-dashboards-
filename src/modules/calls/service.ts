@@ -17,14 +17,12 @@ import type { SettingsStore } from '../settings.js';
 import { resolveRecipients, type RecipientQuery } from '../contacts/recipients.js';
 import type { CallProvider } from './provider.js';
 
-export type ClipKind = 'intro' | 'outro';
-export const CLIP_KINDS: ClipKind[] = ['intro', 'outro'];
-
-/** Spoken when no recording has been uploaded yet. */
-export const DEFAULT_CLIP_TEXT: Record<ClipKind, string> = {
-  intro: "This is a call from the Principal's office.",
-  outro: "Please come to the Principal's office right now. Thank you.",
-};
+/**
+ * Every call plays one fixed recording made by the office (no text-to-speech, nothing
+ * generated per person). The recording plays twice, then the call ends.
+ */
+export type ClipKind = 'message';
+export const CLIP_KINDS: ClipKind[] = ['message'];
 
 const CLIP_TYPES: Record<string, 'mp3' | 'wav'> = {
   'audio/mpeg': 'mp3',
@@ -34,7 +32,7 @@ const CLIP_TYPES: Record<string, 'mp3' | 'wav'> = {
   'audio/wave': 'wav',
 };
 const MAX_CLIP_BYTES = 2 * 1024 * 1024;
-const MAX_SPOKEN_LINE = 160;
+const MAX_REASON = 160;
 const MAX_CALLS_PER_REQUEST = 150;
 const STALE_QUEUE_MS = 10 * 60_000;
 const FINAL: CallStatus[] = ['completed', 'no_answer', 'busy', 'failed', 'test'];
@@ -47,7 +45,8 @@ interface ClipSetting {
 type ClipSettings = Partial<Record<ClipKind, ClipSetting>>;
 
 export interface CallRequest extends RecipientQuery {
-  spokenLine: string;
+  /** Why the call was made: kept in the call log and sent with the Telegram notice. Not spoken. */
+  reason?: string | null;
   taskId?: number | null;
   alsoTelegram?: boolean;
 }
@@ -71,7 +70,6 @@ export interface CallServiceDeps {
   mediaDir: string;
   /** Public https base URL the provider can reach, e.g. https://office.klh.edu.in */
   publicUrl: string | null;
-  voice: string;
   callsPerSecond: number;
   dailyLimit: number;
   logger: Logger;
@@ -81,27 +79,21 @@ export interface CallServiceDeps {
 const escapeXml = (s: string) =>
   s.replace(/[<>&'"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', "'": '&apos;', '"': '&quot;' })[c]!);
 
-const HONORIFIC_RE = /^(dr|prof|mr|mrs|ms)\.?\s/i;
-
-/** "Dr. Ravi Kumar" — uses the stored title unless the name already starts with one. */
-export function spokenName(e: Pick<Employee, 'name' | 'salutation'>): string {
-  if (HONORIFIC_RE.test(e.name) || !e.salutation) return e.name;
-  return `${e.salutation} ${e.name}`;
-}
-
-export function spokenText(e: Pick<Employee, 'name' | 'salutation'>, line: string): string {
-  const about = line.trim().replace(/[.\s]+$/, '');
-  return `${spokenName(e)}, this is regarding ${about}.`;
-}
-
-/** Short spoken description of a task: "the task: Submit the IQAC report". */
-export function taskSpokenLine(title: string): string {
+/** Call reason for a task: "the task: Submit the IQAC report". */
+export function taskReason(title: string): string {
   const t = title.trim().replace(/[.\s]+$/, '');
   return `the task: ${t.length > 110 ? `${t.slice(0, 107)}…` : t}`;
 }
 
+/** Seconds between two provider timestamps ("2026-12-07 10:15:02"), 0 if either is missing. */
+function secondsBetween(a: unknown, b: unknown): number {
+  const parse = (v: unknown) => (typeof v === 'string' && v.trim() ? Date.parse(v.trim().replace(' ', 'T')) : NaN);
+  const d = Math.round((parse(b) - parse(a)) / 1000);
+  return Number.isFinite(d) && d > 0 ? d : 0;
+}
+
 export function createCallService(deps: CallServiceDeps) {
-  const { db, employees, audit, notifications, settings, provider, publicUrl, voice, logger } = deps;
+  const { db, employees, audit, notifications, settings, provider, publicUrl, logger } = deps;
   const clock = deps.clock ?? (() => new Date());
   const clipDir = path.resolve(deps.mediaDir, 'calls');
   const queue: number[] = [];
@@ -155,23 +147,13 @@ export function createCallService(deps: CallServiceDeps) {
     }
   }
 
-  function clipXml(kind: ClipKind, setting: ClipSetting | undefined): string {
-    if (setting && publicUrl) {
-      return `<Play>${escapeXml(`${publicUrl}/voice/clips/${kind}.${setting.ext}?v=${setting.version}`)}</Play>`;
-    }
-    return `<Speak voice="${escapeXml(voice)}">${escapeXml(DEFAULT_CLIP_TEXT[kind])}</Speak>`;
-  }
-
   return {
     live,
     providerName: provider.name,
 
     async clipStatus(): Promise<Record<ClipKind, { recorded: boolean; version: number | null }>> {
       const c = await clips();
-      return {
-        intro: { recorded: !!c.intro, version: c.intro?.version ?? null },
-        outro: { recorded: !!c.outro, version: c.outro?.version ?? null },
-      };
+      return { message: { recorded: !!c.message, version: c.message?.version ?? null } };
     },
 
     async saveClip(actor: Actor, kind: ClipKind, data: Buffer, mime: string): Promise<void> {
@@ -200,8 +182,10 @@ export function createCallService(deps: CallServiceDeps) {
 
     async place(actor: Actor, req: CallRequest): Promise<PlaceCallsResult> {
       assertCan(actor, Permission.ContactStaff);
-      const line = req.spokenLine.trim().slice(0, MAX_SPOKEN_LINE);
-      if (!line) throw new ValidationError('no line', 'Say what the call is about (e.g. “the NAAC report”).');
+      const reason = (req.reason ?? '').trim().replace(/[.\s]+$/, '').slice(0, MAX_REASON);
+      if (live && !(await clips()).message) {
+        throw new ValidationError('no recording', 'Record the call message first: Call & message → 🎙️ Call recording.');
+      }
       const people = resolveRecipients(await employees.listActive(), req, actor.empId);
       if (people.length === 0) throw new ValidationError('nobody', 'Pick at least one person or department.');
       if (people.length > MAX_CALLS_PER_REQUEST) {
@@ -230,7 +214,7 @@ export function createCallService(deps: CallServiceDeps) {
             empId: e.empId,
             requestedBy: actor.empId,
             taskId: req.taskId ?? null,
-            spokenText: spokenText(e, line),
+            spokenText: reason,
             provider: provider.name,
             token: randomBytes(24).toString('base64url'),
           },
@@ -243,7 +227,7 @@ export function createCallService(deps: CallServiceDeps) {
             {
               text: [
                 `📞 <b>Call from the Principal’s office</b>`,
-                `Regarding ${escapeHtml(line.replace(/[.\s]+$/, ''))}.`,
+                ...(reason ? [`Regarding ${escapeHtml(reason)}.`] : []),
                 '',
                 '<b>Please come to the Principal’s office right now.</b>',
               ].join('\n'),
@@ -257,7 +241,7 @@ export function createCallService(deps: CallServiceDeps) {
         action: 'calls.placed',
         entity: 'call_batch',
         entityId: batchId,
-        after: { people: ids.length, skipped: skipped.length, line, taskId: req.taskId ?? null, live },
+        after: { people: ids.length, skipped: skipped.length, reason, taskId: req.taskId ?? null, live },
         channel: 'dashboard',
       });
       queue.push(...ids);
@@ -273,15 +257,15 @@ export function createCallService(deps: CallServiceDeps) {
       return db.contactCall.findMany({ include: { employee: true }, orderBy: { id: 'desc' }, take: Math.min(limit, 300) });
     },
 
-    /** Plivo XML played when the person answers. */
+    /** XML the provider fetches when the person answers: the recorded message, twice. */
     async answerXml(token: string): Promise<string> {
+      const hangup = '<?xml version="1.0" encoding="UTF-8"?><Response><Hangup/></Response>';
       const call = await db.contactCall.findUnique({ where: { token } });
-      if (!call || FINAL.includes(call.status)) return '<Response><Hangup/></Response>';
+      const clip = (await clips()).message;
+      if (!call || FINAL.includes(call.status) || !clip || !publicUrl) return hangup;
       await db.contactCall.updateMany({ where: { id: call.id, status: { in: ['queued', 'ringing'] } }, data: { status: 'answered' } });
-      const c = await clips();
-      const speak = `<Speak voice="${escapeXml(voice)}">${escapeXml(call.spokenText)}</Speak>`;
-      const once = `${clipXml('intro', c.intro)}${speak}${clipXml('outro', c.outro)}`;
-      return `<?xml version="1.0" encoding="UTF-8"?><Response>${once}<Wait length="1"/>${speak}${clipXml('outro', c.outro)}</Response>`;
+      const url = `${publicUrl}/voice/clips/message.${clip.ext}?v=${clip.version}`;
+      return `<?xml version="1.0" encoding="UTF-8"?><Response><Play loop="2">${escapeXml(url)}</Play></Response>`;
     },
 
     /** Provider callback when the call ends. */
@@ -289,13 +273,14 @@ export function createCallService(deps: CallServiceDeps) {
       const call = await db.contactCall.findUnique({ where: { token } });
       if (!call) return;
       const providerStatus = String(form.CallStatus ?? '').toLowerCase();
-      const duration = Number(form.Duration ?? form.BillDuration ?? 0) || 0;
+      const cause = String(form.HangupCause ?? form.HangupCauseName ?? '').toUpperCase();
+      const duration = Number(form.Duration ?? form.BillDuration ?? 0) || secondsBetween(form.AnswerTime, form.EndTime);
       const status: CallStatus =
         call.status === 'answered' || (providerStatus === 'completed' && duration > 0)
           ? 'completed'
-          : providerStatus === 'busy'
+          : providerStatus === 'busy' || cause === 'USER_BUSY'
             ? 'busy'
-            : ['no-answer', 'timeout', 'cancel', 'canceled', 'cancelled'].includes(providerStatus)
+            : ['no-answer', 'timeout', 'cancel', 'canceled', 'cancelled'].includes(providerStatus) || ['NO_ANSWER', 'NO_USER_RESPONSE', 'ORIGINATOR_CANCEL'].includes(cause)
               ? 'no_answer'
               : providerStatus === 'completed'
                 ? 'no_answer'

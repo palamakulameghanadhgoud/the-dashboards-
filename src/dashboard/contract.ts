@@ -71,7 +71,8 @@ export interface ContactsDto {
   hods: ContactPersonDto[];
   callsLive: boolean;
   callProvider: string;
-  clips: Record<'intro' | 'outro', { recorded: boolean; version: number | null }>;
+  /** The one recorded message every call plays. */
+  clips: Record<'message', { recorded: boolean; version: number | null }>;
 }
 
 export type CallStatusDto = 'queued' | 'ringing' | 'answered' | 'completed' | 'no_answer' | 'busy' | 'failed' | 'test';
@@ -81,7 +82,8 @@ export interface CallDto {
   batchId: string;
   person: PersonDto;
   status: CallStatusDto;
-  spokenText: string;
+  /** Why the call was made (not spoken; the call plays the recorded message). */
+  reason: string;
   taskId: number | null;
   durationSec: number | null;
   error: string | null;

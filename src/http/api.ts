@@ -25,7 +25,7 @@ import type { GoogleAuth } from '../modules/auth/google.js';
 import { buildStaffWorkbook } from '../modules/employees/excel.js';
 
 export const SESSION_COOKIE = 'ca_session';
-const AUDIO_UPLOAD_RE = /^\/(meetings\/\d+\/audio|calls\/clips\/(intro|outro))$/;
+const AUDIO_UPLOAD_RE = /^\/(meetings\/\d+\/audio|calls\/clips\/message)$/;
 const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const XLSX_UPLOAD_RE = /^\/staff\/import$/;
 const OAUTH_COOKIE = 'ca_oauth';
@@ -537,7 +537,7 @@ export function createApiRouter(deps: ApiDeps): Router {
     '/calls',
     authed(async (req, _res, actor) => {
       const body = z
-        .object({ ...recipients, spokenLine: z.string().max(200), taskId: id.nullable().default(null), alsoTelegram: z.boolean().default(true) })
+        .object({ ...recipients, reason: z.string().max(200).nullable().default(null), taskId: id.nullable().default(null), alsoTelegram: z.boolean().default(true) })
         .parse(req.body);
       const r = await calls.place(actor, body);
       return { batchId: r.batchId, live: r.live, calls: r.calls.map(callDto), skipped: r.skipped };
@@ -548,7 +548,7 @@ export function createApiRouter(deps: ApiDeps): Router {
     '/calls/clips/:kind',
     express.raw({ type: 'audio/*', limit: '2mb' }),
     authed(async (req, _res, actor) => {
-      const kind = z.enum(['intro', 'outro']).parse(req.params.kind);
+      const kind = z.enum(['message']).parse(req.params.kind);
       if (!Buffer.isBuffer(req.body)) throw new ValidationError('no audio', 'Upload or record the clip first.');
       await calls.saveClip(actor, kind, req.body, req.headers['content-type'] ?? '');
       return calls.clipStatus();
@@ -559,7 +559,7 @@ export function createApiRouter(deps: ApiDeps): Router {
     '/calls/clips/:kind',
     authed(async (req, res, actor) => {
       assertCan(actor, Permission.ContactStaff);
-      const clip = await calls.readClip(z.enum(['intro', 'outro']).parse(req.params.kind));
+      const clip = await calls.readClip(z.enum(['message']).parse(req.params.kind));
       if (!clip) throw new NotFoundError('recording', String(req.params.kind));
       res.setHeader('Content-Type', clip.mime);
       res.send(clip.data);

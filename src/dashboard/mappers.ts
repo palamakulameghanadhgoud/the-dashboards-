@@ -94,7 +94,7 @@ export function callDto(c: CallWithPerson): CallDto {
     batchId: c.batchId,
     person: personDto(c.employee),
     status: c.status,
-    spokenText: c.spokenText,
+    reason: c.spokenText,
     taskId: c.taskId,
     durationSec: c.durationSec,
     error: c.error,

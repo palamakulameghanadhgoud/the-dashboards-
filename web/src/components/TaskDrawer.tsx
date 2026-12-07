@@ -133,7 +133,7 @@ export function TaskDrawer({ me, taskId, onClose, onChanged }: { me: MeDto; task
               {calling ? (
                 <CallDialog
                   recipients={{ empIds: [data.task.assignee.empId], label: data.task.assignee.name }}
-                  initialLine={`the task: ${data.task.title.length > 110 ? `${data.task.title.slice(0, 107)}…` : data.task.title}`}
+                  initialReason={`the task: ${data.task.title.length > 110 ? `${data.task.title.slice(0, 107)}…` : data.task.title}`}
                   taskId={data.task.id}
                   onClose={() => setCalling(false)}
                 />

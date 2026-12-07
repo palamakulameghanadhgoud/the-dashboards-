@@ -7,7 +7,7 @@ import type { KeyValueStore } from '../../db/redis.js';
 import { escapeHtml } from '../../utils/format.js';
 import type { Logger } from '../../utils/logger.js';
 import type { CallService } from '../calls/service.js';
-import { taskSpokenLine } from '../calls/service.js';
+import { taskReason } from '../calls/service.js';
 import type { EmployeeService } from '../employees/service.js';
 import type { NotificationService } from '../notifications/service.js';
 import { taskNudgeMessage } from '../notifications/templates.js';
@@ -104,7 +104,7 @@ export function createFollowupAgent(deps: FollowupAgentDeps) {
 
       for (const c of toCall.values()) {
         try {
-          await calls.place(office, { empIds: [c.employee.empId], spokenLine: taskSpokenLine(c.title), taskId: c.taskId, alsoTelegram: false });
+          await calls.place(office, { empIds: [c.employee.empId], reason: taskReason(c.title), taskId: c.taskId, alsoTelegram: false });
           summary.called++;
         } catch (err) {
           logger.warn({ err, empId: c.employee.empId }, 'follow-up agent call failed');

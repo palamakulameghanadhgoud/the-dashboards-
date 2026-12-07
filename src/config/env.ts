@@ -73,11 +73,13 @@ const envSchema = z
 
     TELEGRAM_BOT_USERNAME: optionalString,
 
-    CALL_PROVIDER: z.enum(['test', 'plivo']).default('test'),
+    CALL_PROVIDER: z.enum(['test', 'vobiz', 'plivo']).default('test'),
+    VOBIZ_AUTH_ID: optionalString,
+    VOBIZ_AUTH_TOKEN: optionalString,
+    VOBIZ_FROM_NUMBER: optionalString,
     PLIVO_AUTH_ID: optionalString,
     PLIVO_AUTH_TOKEN: optionalString,
     PLIVO_FROM_NUMBER: optionalString,
-    PLIVO_VOICE: z.string().default('Polly.Aditi'),
     CALLS_PER_SECOND: z.coerce.number().positive().max(10).default(1),
     CALLS_DAILY_LIMIT: z.coerce.number().int().positive().default(300),
 
@@ -88,9 +90,13 @@ const envSchema = z
     AGENT_CALL_AFTER_DAYS: z.coerce.number().int().min(0).default(0),
   })
   .superRefine((env, ctx) => {
-    if (env.CALL_PROVIDER === 'plivo') {
-      for (const key of ['PLIVO_AUTH_ID', 'PLIVO_AUTH_TOKEN', 'PLIVO_FROM_NUMBER'] as const) {
-        if (!env[key]) ctx.addIssue({ code: 'custom', path: [key], message: 'required when CALL_PROVIDER=plivo' });
+    if (env.CALL_PROVIDER !== 'test') {
+      const keys =
+        env.CALL_PROVIDER === 'vobiz'
+          ? (['VOBIZ_AUTH_ID', 'VOBIZ_AUTH_TOKEN', 'VOBIZ_FROM_NUMBER'] as const)
+          : (['PLIVO_AUTH_ID', 'PLIVO_AUTH_TOKEN', 'PLIVO_FROM_NUMBER'] as const);
+      for (const key of keys) {
+        if (!env[key]) ctx.addIssue({ code: 'custom', path: [key], message: `required when CALL_PROVIDER=${env.CALL_PROVIDER}` });
       }
       if (!env.PUBLIC_BASE_URL?.startsWith('https://')) {
         ctx.addIssue({

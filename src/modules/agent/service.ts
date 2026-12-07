@@ -58,7 +58,7 @@ Turn it into a short reply plus a list of actions for the office to confirm. Nev
 
 Action kinds:
 - "message": a Telegram message. "text" is the message exactly as it should be sent (polite, short, signed as the Principal's office is not needed).
-- "call": an automated phone call. The call says "<name>, this is regarding <text>" and then asks them to come to the Principal's office. So "text" must be a short phrase that fits after "this is regarding", e.g. "the NAAC criterion 3 report" or "today's HoDs meeting". Max 15 words.
+- "call": an automated phone call that plays the office's fixed recorded message (asking them to come to the Principal's office). Nothing in the call changes per request. "text" is only a short reason kept in the call log and sent with the Telegram notice, e.g. "the NAAC criterion 3 report" or "today's HoDs meeting". Max 15 words.
 - "create_task": assign a task. "text" is the task title (imperative, max 15 words), "description" optional, due_date/due_time if a deadline was given, priority.
 - "remind": nudge people about existing tasks. Put the task numbers in task_ids and an optional short note in "text".
 
@@ -178,7 +178,7 @@ export function createAgentService(deps: AgentServiceDeps) {
       case 'message':
         return { index, kind: action.kind, title: `💬 Message ${people.length} ${people.length === 1 ? 'person' : 'people'}`, detail: `“${action.text}” → ${names}`, recipients, warning };
       case 'call':
-        return { index, kind: action.kind, title: `📞 Call ${people.length} ${people.length === 1 ? 'person' : 'people'}`, detail: `“…this is regarding ${action.text}. Please come to the Principal’s office.” → ${names}`, recipients, warning };
+        return { index, kind: action.kind, title: `📞 Call ${people.length} ${people.length === 1 ? 'person' : 'people'}`, detail: `Plays the recorded message${action.text ? ` (reason: ${action.text})` : ''} → ${names}`, recipients, warning };
       case 'create_task':
         return {
           index,
@@ -253,7 +253,7 @@ export function createAgentService(deps: AgentServiceDeps) {
               break;
             }
             case 'call': {
-              const r = await calls.place(actor, { ...a, spokenLine: a.text, taskId: a.taskIds[0] ?? null });
+              const r = await calls.place(actor, { ...a, reason: a.text, taskId: a.taskIds[0] ?? null });
               results.push({ index, kind: a.kind, ok: true, summary: `${r.live ? 'Calling' : 'Test calls for'} ${r.calls.length} ${r.calls.length === 1 ? 'person' : 'people'}${r.skipped.length ? `; skipped ${r.skipped.length} without a mobile number` : ''}.` });
               break;
             }

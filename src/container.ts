@@ -40,7 +40,7 @@ import { createMailer, type Mailer } from './modules/mail/mailer.js';
 import { createSettingsStore } from './modules/settings.js';
 import { createContactsService, type ContactsService } from './modules/contacts/service.js';
 import { createCallService, type CallService } from './modules/calls/service.js';
-import { createPlivoProvider, createTestProvider } from './modules/calls/provider.js';
+import { createPlivoProvider, createTestProvider, createVobizProvider } from './modules/calls/provider.js';
 import { createAgentService, type AgentService } from './modules/agent/service.js';
 import { createFollowupAgent, type FollowupAgent } from './modules/agent/followups.js';
 import { createGoogleAuth, type GoogleAuth } from './modules/auth/google.js';
@@ -231,12 +231,13 @@ export function createContainer({
     notifications,
     settings,
     provider:
-      env.CALL_PROVIDER === 'plivo'
-        ? createPlivoProvider({ authId: env.PLIVO_AUTH_ID!, authToken: env.PLIVO_AUTH_TOKEN!, from: env.PLIVO_FROM_NUMBER! })
-        : createTestProvider(),
+      env.CALL_PROVIDER === 'vobiz'
+        ? createVobizProvider({ authId: env.VOBIZ_AUTH_ID!, authToken: env.VOBIZ_AUTH_TOKEN!, from: env.VOBIZ_FROM_NUMBER! })
+        : env.CALL_PROVIDER === 'plivo'
+          ? createPlivoProvider({ authId: env.PLIVO_AUTH_ID!, authToken: env.PLIVO_AUTH_TOKEN!, from: env.PLIVO_FROM_NUMBER! })
+          : createTestProvider(),
     mediaDir: env.MEDIA_DIR,
     publicUrl,
-    voice: env.PLIVO_VOICE,
     callsPerSecond: env.CALLS_PER_SECOND,
     dailyLimit: env.CALLS_DAILY_LIMIT,
     logger,
